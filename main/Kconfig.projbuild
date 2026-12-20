@@ -1,0 +1,47 @@
+menu "Tab5 Starter Firmware"
+
+    choice APP_DISPLAY_ROTATION
+        prompt "Landscape display rotation"
+        default APP_DISPLAY_ROTATION_90
+        help
+            The Tab5 panel is 720x1280 in its native orientation. Pick the
+            rotation that makes the dashboard upright on your unit. Both
+            choices produce a 1280x720 landscape UI.
+
+        config APP_DISPLAY_ROTATION_90
+            bool "90 degrees"
+        config APP_DISPLAY_ROTATION_270
+            bool "270 degrees"
+    endchoice
+
+    config APP_OTA_URL
+        string "HTTPS URL of the OTA firmware image (.bin)"
+        default ""
+        help
+            URL used by the "Check for Updates" button. Leave empty to disable
+            OTA in the UI. The URL must point directly to an application image
+            built for this project with the same partition table. HTTPS
+            certificates are validated with the ESP-IDF certificate bundle.
+
+    config APP_PROV_POP
+        string "Wi-Fi setup proof-of-possession (PoP)"
+        default "tab5-setup"
+        help
+            Proof-of-possession string entered in the ESP SoftAP Provisioning
+            app. Must be 1 to 64 characters. Shown on the setup screen.
+
+    config APP_NTP_SERVER
+        string "NTP server"
+        default "pool.ntp.org"
+        help
+            NTP server used to set the clock after Wi-Fi connects.
+
+    config APP_TIMEZONE
+        string "POSIX timezone string"
+        default "UTC0"
+        help
+            POSIX TZ string used by the dashboard clock, for example
+            "CET-1CEST,M3.5.0,M10.5.0/3" for central Europe or "MYT-8" for
+            Malaysia. The default is UTC.
+
+endmenu

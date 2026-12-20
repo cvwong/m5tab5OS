@@ -1,0 +1,10 @@
+# ESP-IDF build and generated configuration
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+.idf_venv/
+
+# Local tooling
+.DS_Store
+.vscode/

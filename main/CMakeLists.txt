@@ -1,0 +1,21 @@
+idf_component_register(
+    SRCS
+        "app_main.c"
+        "app_settings.c"
+        "ota_manager.c"
+        "ui.c"
+        "wifi_manager.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        app_update
+        esp_app_format
+        esp_event
+        esp_http_client
+        esp_https_ota
+        esp_netif
+        esp_timer
+        esp_wifi
+        mbedtls
+        m5stack_tab5
+        nvs_flash
+)
