@@ -4,8 +4,7 @@ An ESP-IDF starter project for the **M5Stack Tab5** (ESP32-P4 + ESP32-C6).
 It boots into a 1280×720 LVGL dashboard with:
 
 - Wi-Fi provisioning over a temporary SoftAP (ESP SoftAP Provisioning app)
-- A 1280×720 landscape dashboard with touch input
-- Backlight brightness control, saved to NVS
+- Touch input and a backlight slider, with brightness saved to NVS
 - HTTPS OTA updates from a URL set at build time, with A/B partitions and
   bootloader rollback
 - NTP clock and status display
