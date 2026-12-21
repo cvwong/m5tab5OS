@@ -1,19 +1,48 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "alarm_service.h"
 #include "app_settings.h"
+#include "app_shell.h"
+#include "audio_player.h"
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
+#include "esp_lvgl_port.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "i18n.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
-#include "ui.h"
+#include "print_service.h"
+#include "storage.h"
+#include "theme.h"
+#include "usb_printer.h"
 #include "wifi_manager.h"
 
 #define DEFAULT_BRIGHTNESS 70
 
-static const char *TAG = "tab5_starter";
+static const char *TAG = "m5tab5os";
+
+static lv_display_t *start_display(void)
+{
+    bsp_display_cfg_t cfg = {
+        .lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG(),
+        .buffer_size = BSP_LCD_H_RES * CONFIG_BSP_LCD_DRAW_BUF_HEIGHT,
+#if CONFIG_BSP_LCD_DRAW_BUF_DOUBLE
+        .double_buffer = true,
+#else
+        .double_buffer = false,
+#endif
+        .flags = {
+            .buff_dma = true,
+            .buff_spiram = false,
+            .sw_rotate = true,
+        },
+    };
+    /* The editor, drawing export, and app callbacks run from the LVGL task. */
+    cfg.lvgl_port_cfg.task_stack = 12288;
+    return bsp_display_start_with_config(&cfg);
+}
 
 static void init_nvs(void)
 {
@@ -27,7 +56,7 @@ static void init_nvs(void)
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Starting M5Stack Tab5 starter firmware");
+    ESP_LOGI(TAG, "Starting M5Tab5 OS %s", esp_app_get_description()->version);
 
     init_nvs();
     setenv("TZ", CONFIG_APP_TIMEZONE, 1);
@@ -39,7 +68,7 @@ void app_main(void)
         ESP_LOGW(TAG, "Could not enable Wi-Fi co-processor power: %s", esp_err_to_name(err));
     }
 
-    lv_display_t *display = bsp_display_start();
+    lv_display_t *display = start_display();
     if (display == NULL) {
         ESP_LOGE(TAG, "Display initialization failed");
         esp_restart();
@@ -55,12 +84,26 @@ void app_main(void)
 
     uint8_t brightness = app_settings_get_brightness(DEFAULT_BRIGHTNESS);
 
+    i18n_init();
+    theme_init();
+    alarm_service_init();
+    storage_init();
+    if (!usb_printer_init()) {
+        ESP_LOGW(TAG, "USB printer support initialization failed");
+    }
+    if (!print_service_init()) {
+        ESP_LOGW(TAG, "Print service initialization failed");
+    }
+    if (!audio_player_init()) {
+        ESP_LOGW(TAG, "Audio player initialization failed");
+    }
+
     if (ota_manager_init() != ESP_OK) {
         ESP_LOGW(TAG, "OTA manager initialization failed");
     }
 
     bsp_display_lock(0);
-    ui_init(brightness);
+    app_shell_init();
     bsp_display_unlock();
 
     err = bsp_display_brightness_set(brightness);

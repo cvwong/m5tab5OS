@@ -1,4 +1,4 @@
-menu "Tab5 Starter Firmware"
+menu "M5Tab5 OS"
 
     choice APP_DISPLAY_ROTATION
         prompt "Landscape display rotation"

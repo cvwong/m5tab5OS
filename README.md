@@ -1,23 +1,44 @@
-# M5Stack Tab5 Starter Firmware
+# M5Tab5 OS
 
-An ESP-IDF starter project for the **M5Stack Tab5** (ESP32-P4 + ESP32-C6).
-It boots into a 1280×720 LVGL dashboard with:
+M5Tab5 OS is an ESP-IDF 5.5.7 application suite for the original **M5Stack
+Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
+application launcher, a configurable shortcut sidebar, themes, and English /
+Simplified Chinese UI text.
 
-- Wi-Fi provisioning over a temporary SoftAP (ESP SoftAP Provisioning app)
-- Touch input and a backlight slider, with brightness saved to NVS
-- HTTPS OTA updates from a URL set at build time, with A/B partitions and
-  bootloader rollback
-- NTP clock and status display
+Version 2.0.0 implements the full suite described below. The build is
+compile-verified; see [Verification](#verification) for the limits of that
+check.
 
-The Wi-Fi radio is the Tab5's ESP32-C6 co-processor, accessed by the ESP32-P4
-through ESP-Hosted over SDIO.
+## Applications
+
+| App | What it does |
+| --- | --- |
+| **Files** | Browse the TF card and a USB mass-storage drive, switch volumes, create folders, rename, delete, and open text files in the editor. |
+| **Editor** | Plain-text/code editor with an on-screen keyboard, New/Open/Save/Save As, dirty tracking, 256 KB file limit, and UTF-8 display (including the built-in CJK fonts). |
+| **Drawing** | 800×450 canvas with three layers, brush, eraser, rectangular selection, line/rectangle/ellipse shapes, raster text, selection flip/rotate/scale/delete, undo/redo, and JPEG export to the TF card. |
+| **Media** | MP3/WAV playback through the ES8388 speaker path with play/pause/stop and volume, plus a JPEG image viewer. |
+| **Remote** | SSH password authentication with command execution and live console output, and SFTP upload/download. Connection host, user, and port are remembered. |
+| **Print** | Network IPP printing and IPP-over-USB printing. Supports PDF and JPEG documents directly, and converts `.txt` files and the built-in test page to PDF. |
+| **Share** | Starts an HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. |
+| **Calculator** | Recursive-descent expression evaluator with the usual arithmetic, parentheses, and power operations. |
+| **Alarm** | Four persistent daily alarms, audible ringing through the speaker, and a 5-minute auto-stop safety limit. |
+| **Settings** | Wi-Fi setup, dark/light themes, four accent colors, brightness, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
+
+Shell features:
+
+- Wi-Fi provisioning over a temporary SoftAP using the Espressif ESP SoftAP
+  Provisioning app, plus NTP time sync.
+- HTTPS OTA application updates with A/B slots and bootloader rollback.
+- TF-card and USB-drive status icons, shared clock, alarm check, and per-app
+  shortcut sidebar.
+- Theme, accent, language, brightness, sidebar visibility, and shortcut
+  selection persist in NVS.
 
 ## Hardware and firmware requirements
 
 - **M5Stack Tab5**, original model with ESP32-P4 revision below 3.0. The
-  configuration in this project does not support the newer Tab5X / ESP32-P4
-  revision 3.x.
-- **ESP-IDF 5.5.7** (tested). The component versions are pinned in
+  configuration does not support the newer Tab5X / ESP32-P4 revision 3.x.
+- **ESP-IDF 5.5.7** (tested). Managed component versions are pinned in
   [`main/idf_component.yml`](main/idf_component.yml) and
   [`dependencies.lock`](dependencies.lock).
 - **ESP32-C6 ESP-Hosted firmware 2.12.12.** Some Tab5 units ship with an older
@@ -29,7 +50,17 @@ through ESP-Hosted over SDIO.
   [C6 restore guide](https://docs.m5stack.com/en/guide/tab5/c6_wifi_restore).
   Updating the C6 is a separate step over its reserved UART interface; it is
   not done by this project's OTA update.
-- A USB-C data cable.
+- A FAT32 TF card; long filenames and UTF-8 names are supported by the
+  firmware.
+- A USB-C data cable for flashing.
+- Optional hardware for the printer and remote features:
+  - A network printer that accepts IPP jobs with `application/pdf` or
+    `image/jpeg` documents.
+  - A USB IPP printer exposing the USB printer class (class 7), subclass 1,
+    protocol 4 (IPP-over-USB).
+  - A USB mass-storage device for the USB volume.
+- An external USB hub is not enabled in this build. Connect one USB storage
+  device or one IPP-over-USB printer directly to the Tab5.
 
 ## Build, flash, and monitor
 
@@ -48,52 +79,59 @@ LED blinks, then release it.
 
 The build produces:
 
-- `build/tab5_starter.bin` — application image, also used as the OTA payload
+- `build/m5tab5os.bin` — application image, also used as the OTA payload
 - `build/bootloader/bootloader.bin`
 - `build/partition_table/partition-table.bin`
+- `build/ota_data_initial.bin`
 
-### Prebuilt flash image
+### Prebuilt flash images
 
-A merged image built from the source in this directory is available at
-[`dist/tab5-starter-v1.0.0.bin`](dist/tab5-starter-v1.0.0.bin). It is flashed
-at offset `0x0`:
+The merged image from this source tree is
+[`dist/m5tab5os-v2.0.0.bin`](dist/m5tab5os-v2.0.0.bin). It is flashed at
+offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/tab5-starter-v1.0.0.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.0.bin
 ```
 
-This merged image includes the bootloader, partition table, OTA data, and
-application. Flashing it at offset `0x0` **erases saved NVS contents**
-(Wi-Fi credentials and brightness). Use `idf.py flash` or OTA for later
-updates if you want to keep them.
+The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
+the partition table, OTA data, and the application. Flashing it at `0x0`
+**erases saved NVS contents** (Wi-Fi credentials and all persisted settings);
+the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
+want to keep NVS.
 
-The application-only image for OTA is
-[`dist/tab5-starter-v1.0.0-app.bin`](dist/tab5-starter-v1.0.0-app.bin); this is
-the file to publish at `APP_OTA_URL`. Both prebuilt images use the default
-configuration, so OTA is initially disabled until you set `APP_OTA_URL` and
-rebuild.
+The application-only image for OTA and for flashing at `0x20000` is
+[`dist/m5tab5os-v2.0.0-app.bin`](dist/m5tab5os-v2.0.0-app.bin). This is the
+file to publish at `APP_OTA_URL`. That build uses the default configuration,
+so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
+
+`dist/SHA256SUMS` contains the release hashes. The v2.0.0 files are:
 
 ```text
-0a81f6224af82023a6df700d3d1a797aff0a3a1dfcf92ad7bd88a9ea7227448f  tab5-starter-v1.0.0.bin
-c3fca417e37ab687f55d33f3f1d947459434c5fbabcb433a6e359a510de0f98f  tab5-starter-v1.0.0-app.bin
+014ac9f4a5ac98399add91d7c5bf65f97fe5555e1bc859fda951656448c653c1  m5tab5os-v2.0.0.bin
+134d44419bfcdaa2865ae49db03931142f7bc0d509bcee4611306f7d920300c4  m5tab5os-v2.0.0-app.bin
 ```
+
+The earlier starter firmware remains available in the `v1.0.0` git tag.
 
 ## Configuration
 
-Run `idf.py menuconfig` and open **Tab5 Starter Firmware**.
+Run `idf.py menuconfig` and open **M5Tab5 OS**.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `APP_DISPLAY_ROTATION` | 90° | Landscape orientation. Pick 270° if the dashboard is upside down. |
+| `APP_DISPLAY_ROTATION` | 90° | Landscape orientation. Pick 270° if the desktop is upside down. |
 | `APP_OTA_URL` | empty | HTTPS URL of the firmware `.bin`. Empty disables OTA in the UI. |
 | `APP_PROV_POP` | `tab5-setup` | Proof-of-possession string for the provisioning app (1–64 characters). |
 | `APP_NTP_SERVER` | `pool.ntp.org` | NTP server used after Wi-Fi connects. |
 | `APP_TIMEZONE` | `UTC0` | POSIX timezone for the clock, for example `MYT-8` for Malaysia or `CET-1CEST,M3.5.0,M10.5.0/3` for central Europe. |
 
 `sdkconfig.defaults` contains the board-specific settings: 16 MB flash, 200 MHz
-PSRAM, the ESP32-P4 revision range, SDIO pins for the C6, and the corresponding
-ESP-Hosted options. `sdkconfig` is generated locally and is not committed.
+PSRAM, the ESP32-P4 revision range, SDIO pins for the C6, ESP-Hosted options,
+FAT long-filename/UTF-8 support, USB host DMA memory in PSRAM, the CJK and
+Unscii LVGL fonts, and the managed-component configuration. `sdkconfig` is
+generated locally and is not committed.
 
 ## Wi-Fi setup
 
@@ -103,8 +141,7 @@ temporary provisioning SoftAP and opens the **Set up Wi-Fi** screen.
 1. Connect a phone or computer to the displayed `PROV_XXXXXX` network.
 2. Open the **Espressif ESP SoftAP Provisioning** app.
 3. Select the device, enter the displayed PoP, and choose your Wi-Fi network.
-4. The Tab5 joins that network and the dashboard shows the assigned IP
-   address.
+4. The Tab5 joins that network and the desktop shows the assigned IP address.
 
 The setup network is an open SoftAP whose name is derived from the Tab5's
 Wi-Fi MAC address. The provisioning exchange itself is protected by Espressif
@@ -117,17 +154,16 @@ changed in menuconfig.
   quick way out if setup was started by accident.
 - **Change Wi-Fi** can be used at any time to provision a different network.
 
-The provisioning protocol is compatible with the standard Espressif
-provisioning apps. For a machine-only workflow, the ESP-IDF `esp_prov` tool
-can also be used in SoftAP mode.
+For a machine-only workflow, the ESP-IDF `esp_prov` tool can also be used in
+SoftAP mode.
 
 ## OTA updates
 
-1. Set **Tab5 Starter Firmware → APP_OTA_URL** to an HTTPS URL that returns the
-   application image directly.
+1. Set **M5Tab5 OS → APP_OTA_URL** to an HTTPS URL that returns the application
+   image directly.
 2. Build, flash, and boot that configuration once.
-3. Publish a new application image (`build/tab5_starter.bin`) at the URL.
-4. Connect Wi-Fi and press **Check for Updates**.
+3. Publish a new application image (`build/m5tab5os.bin`) at the URL.
+4. Connect Wi-Fi and press **Check for Updates** in Settings.
 
 The OTA client validates the server certificate with the ESP-IDF trusted-root
 certificate bundle, checks the downloaded application image, writes it to the
@@ -139,6 +175,120 @@ co-processor firmware and the partition table are not updated.
 The URL must use HTTPS. If you host the image yourself, use a certificate
 chained to a CA in the ESP-IDF bundle.
 
+## Application notes
+
+### Files and USB storage
+
+- The Explorer opens on the TF card. The SD-card and USB buttons switch
+  volumes; **Up** and **Refresh** operate on the selected volume.
+- USB storage is mounted through the ESP-IDF USB MSC stack at `/usb`. Mounted
+  USB volumes are currently limited to one device.
+- A USB drive must be connected directly to the Tab5; the build has USB hub
+  support disabled.
+- **Open in Editor** appears for files and passes the full path to the editor.
+- The browser Share service always exposes the TF card, not the USB volume.
+
+### Editor
+
+- **New** and **Open** ask before discarding unsaved edits. **Save** writes to
+  the current path; **Save As** prompts for a filename in the current
+  directory.
+- Files are limited to 256 KB and must be text. Binary files and larger files
+  are rejected.
+- The editor displays UTF-8 (using the built-in CJK fonts when needed), but the
+  on-screen keyboard is an English/layout keyboard.
+- Switching away from the editor with the shell's Home/sidebar controls can
+  discard unsaved changes; there is no global close guard outside the
+  editor's own New/Open prompts.
+
+### Drawing
+
+- Document size is fixed at 800×450 with three layers: Background, Layer 1 and
+  Layer 2. Layer visibility and the active layer are controlled from the
+  right panel.
+- Tools: brush, eraser, rectangular selection, line, rectangle, ellipse, and
+  text. Size applies to brush/shape thickness and text scale.
+- The selection panel can flip horizontally or vertically, rotate 90°, scale
+  2× or ½, delete the selected pixels, or deselect.
+- Undo/redo stores layer snapshots (six steps). Layer contents stay in PSRAM
+  while the tablet is powered, but there is no saved-project file and no
+  open-image command.
+- Text uses a built-in 8×8 ASCII font; non-ASCII characters are not available
+  in the drawing text tool.
+- **Export JPEG** writes to the TF-card root. It does not include the selection
+  outline.
+
+### Media
+
+- Audio: MP3 and WAV only, write 16-bit PCM/MP3 through the ES8388 speaker
+  path. There is no seek bar, playlist, video, FLAC/AAC/OGG, or web radio.
+- MP3 files are loaded into PSRAM for decoding; the limit is 16 MB. WAV files
+  are streamed.
+- Images: JPEG and JPEG-in-`.jpeg` only. The viewer scales the image to fit.
+  PNG, BMP, GIF, and animated images are not supported.
+- The media list is a filtered directory browser: folders plus `.mp3`, `.wav`,
+  `.jpg`, and `.jpeg` files.
+- Leaving the Media app stops playback.
+
+### Remote (SSH/SFTP)
+
+- The console runs one command at a time with SSH `exec`, not an interactive
+  PTY shell. ANSI escape sequences are stripped; the view is a readable output
+  console rather than a full terminal emulator.
+- Authentication is password-only. SSH host keys are **not verified** in this
+  build; do not treat it as protection against a man-in-the-middle on an
+  untrusted network.
+- SFTP supports uploading and downloading one file at a time. The source and
+  destination paths are entered directly.
+- The connection host, username, and port are stored in NVS; the password is
+  not.
+- Leaving the Remote app queues a disconnect. If an operation is in progress,
+  it is allowed to finish before the disconnect is processed.
+
+### Print
+
+- **Network IPP** uses HTTP transport. Enter an address such as
+  `192.168.1.50`, `192.168.1.50:631`, `ipp://printer:631/ipp/print`, or
+  `http://printer/ipp/print`. HTTPS/IPPS is not implemented.
+- **USB printing** uses the USB IPP printer class (class 7, subclass 1,
+  protocol 4) and the same IPP job path. It is not raw PCL/ESC-P printing.
+- Supported document formats are PDF and JPEG. The printer itself must accept
+  one of those formats through IPP. Text files are converted to a simple
+  Helvetica PDF; Chinese characters in text files are not preserved.
+- The printer's PWG Raster capability is neither queried nor used. Printers that
+  only accept PWG Raster will reject the job.
+- The print test page is generated locally as a PDF. Network printer addresses
+  persist; there is no printer discovery or mDNS scan.
+- Files are read from any local path the user enters, typically `/sdcard/...`.
+- The print worker continues a job if the Print app is left during printing.
+
+### Share
+
+- The server listens on port 80 and serves the TF card root. The app shows the
+  address to open. A browser on the same Wi-Fi network can browse, download,
+  upload, create folders, and delete files.
+- There is **no authentication and no TLS**. Anyone on the same network who
+  can reach the address can modify the TF card. The server remains active
+  after leaving the Share app until **Stop sharing** is pressed or the Tab5
+  reboots.
+- Uploads are written directly to the TF card; there is no per-file size limit
+  in the browser UI beyond the capacity of the card.
+
+### Alarms
+
+- Four daily alarms are stored in NVS.
+- An alarm rings audibly through the speaker, using the media volume setting.
+- **Test sound** plays a two-second tone.
+- Ringing stops with **Stop** or after five minutes.
+- Snooze and a separate alarm volume are not implemented.
+
+### Settings and themes
+
+- Dark and light themes, four accent colors, English and Simplified Chinese,
+  brightness, sidebar visibility, and per-app sidebar shortcuts.
+- The sidebar and theme changes rebuild the application shell; an app's
+  unsaved state can be lost during that rebuild.
+
 ## Project layout
 
 ```text
@@ -147,16 +297,39 @@ chained to a CA in the ESP-IDF bundle.
 ├── partitions.csv              # 2 × 7 MB OTA slots + NVS + SPIFFS
 ├── sdkconfig.defaults
 ├── dependencies.lock
+├── README.md
+├── THIRD_PARTY_NOTICES.md
+├── third_party/licenses/
 ├── dist/
-│   ├── tab5-starter-v1.0.0.bin
-│   ├── tab5-starter-v1.0.0-app.bin
+│   ├── m5tab5os-v2.0.0.bin
+│   ├── m5tab5os-v2.0.0-app.bin
 │   └── SHA256SUMS
 └── main/
-    ├── app_main.c              # startup, display init, brightness, validation
-    ├── ui.c / ui.h             # LVGL dashboard and setup modal
-    ├── wifi_manager.c / .h     # ESP-Hosted station + network provisioning
-    ├── ota_manager.c / .h      # HTTPS OTA task and progress state
-    ├── app_settings.c / .h     # brightness persistence in NVS
+    ├── app_main.c              # startup, display, services, validation
+    ├── app.h / app_registry.c  # app descriptors
+    ├── app_shell.c             # top bar, sidebar, app switching, status icons
+    ├── app_home.c              # launcher
+    ├── app_files.c             # TF/USB browser
+    ├── app_editor.c            # text editor
+    ├── app_draw.c              # drawing app
+    ├── app_media.c             # audio/image browser
+    ├── app_remote.c            # SSH/SFTP UI
+    ├── app_print.c             # print UI
+    ├── app_share.c             # sharing UI
+    ├── app_calc.c              # calculator
+    ├── app_alarm.c             # alarm UI
+    ├── alarm_service.c         # daily alarm timer and ringing modal
+    ├── app_settings.c / app_settings_ui.c
+    ├── theme.c / i18n.c / ui_kit.c / ui_prompt.c
+    ├── storage.c               # TF card and USB MSC
+    ├── share_service.c         # HTTP file server
+    ├── ssh_client.c            # SSH/SFTP worker
+    ├── audio_player.c          # MP3/WAV/tone playback
+    ├── usb_printer.c           # IPP-over-USB transport
+    ├── print_service.c         # IPP jobs and PDF generation
+    ├── minimp3.h               # vendored MP3 decoder
+    ├── font8x8_basic.h         # vendored drawing font
+    ├── wifi_manager.c / ota_manager.c
     └── Kconfig.projbuild
 ```
 
@@ -168,10 +341,37 @@ Key implementation notes:
   `espressif/network_provisioning`, which provides the provisioning manager
   for targets whose Wi-Fi is remote.
 - OTA uses `esp_https_ota`, with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`.
+- FATFS is built with `CONFIG_FATFS_LFN_HEAP=y`, `CONFIG_FATFS_MAX_LFN=255`,
+  and UTF-8 API encoding.
+- USB host DMA memory is placed in PSRAM. The USB printer and USB MSC clients
+  use the ESP-IDF USB Host library.
+- The drawing canvas, PDF generator, and MP3 decoder use PSRAM where large
+  buffers are needed.
+- SSH uses the BSD-3-Clause `skuodi/libssh2_esp` component. No Tab5OS source
+  code is used; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Verification
 
-The project builds cleanly with ESP-IDF v5.5.7. At version 1.0.0 the application
-image is about 1.5 MB, leaving 79% free in each 7 MB OTA slot. The display,
-touch, C6 Wi-Fi link, and OTA path have not been exercised on physical Tab5
-hardware in the environment where this project was generated.
+The application builds successfully with ESP-IDF 5.5.7 and produces a 2.3 MB
+application image (`0x249c90` bytes), leaving 67% free in each 7 MB OTA slot.
+The PDF generator was also compiled in a host test and its output was
+validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
+empty document).
+
+No physical Tab5, network printer, USB IPP printer, USB drive, or remote SSH
+server was available in this environment. The display, touch, audio, Wi-Fi
+link, USB host paths, HTTP server, printer protocols, SSH/SFTP, and OTA flow
+have **not** been exercised on hardware. Treat those paths as requiring a
+bring-up check on a real unit before relying on them.
+
+## Third-party notices and licensing
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the vendored
+`minimp3` (CC0), `font8x8_basic` (public domain), and libssh2 (BSD-3-Clause)
+notices, plus the managed-component dependency pointer. No license file has
+been added for this project's own code; choose one before distributing it.
+
+The feature set was informed by the public documentation and UI of
+[Tab5OS](https://github.com/Belekos/Tab5OS). Tab5OS does not declare a general
+license for its original code. This repository is an independent
+implementation and contains no Tab5OS source code.

@@ -1,16 +1,41 @@
 idf_component_register(
     SRCS
+        "alarm_service.c"
         "app_main.c"
+        "app_alarm.c"
+        "app_calc.c"
+        "app_draw.c"
+        "app_editor.c"
+        "app_files.c"
+        "app_media.c"
+        "app_print.c"
+        "app_remote.c"
+        "audio_player.c"
+        "app_home.c"
+        "app_registry.c"
+        "app_share.c"
         "app_settings.c"
+        "app_settings_ui.c"
+        "app_shell.c"
+        "i18n.c"
         "ota_manager.c"
-        "ui.c"
+        "print_service.c"
+        "share_service.c"
+        "ssh_client.c"
+        "storage.c"
+        "theme.c"
+        "usb_printer.c"
+        "ui_kit.c"
+        "ui_prompt.c"
         "wifi_manager.c"
     INCLUDE_DIRS "."
     REQUIRES
         app_update
         esp_app_format
         esp_event
+        esp_http_server
         esp_http_client
+        esp_driver_jpeg
         esp_https_ota
         esp_netif
         esp_timer
@@ -18,4 +43,5 @@ idf_component_register(
         mbedtls
         m5stack_tab5
         nvs_flash
+        json
 )
