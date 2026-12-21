@@ -65,7 +65,8 @@ Shell features:
   or with M5Burner. The image is in M5Stack's
   [Tab5 UserDemo firmware directory](https://github.com/m5stack/M5Tab5-UserDemo/tree/main/platforms/tab5/wifi_c6_fw).
   This is a separate hardware step; it is not done by this project's OTA
-  update.
+  update. Write it to the C6's own UART/USB-TTL port, not to the Tab5 USB-C
+  port, which is the ESP32-P4 USB-serial/JTAG port.
 - A FAT32 TF card; long filenames and UTF-8 names are supported by the
   firmware.
 - A USB-C data cable for flashing.
@@ -380,9 +381,8 @@ internal-RAM draw buffers could not accommodate the rotation buffer. Version
 2.0.1 places those buffers in PSRAM; the display and touch controller then
 initialized, the home screen was confirmed by the operator, and the
 application reached `Startup complete`. TF-card mounting over SDMMC was
-confirmed during an earlier boot. The bring-up card was afterward left in a
-state that required a physical reinsertion following an experimental SD-SPI
-test, so the final card test needs that reinsertion.
+confirmed and remained functional after the bring-up card was physically
+reinserted following an experimental SD-SPI test.
 
 The C6 investigation found the unit on factory firmware **1.4.1**. App-only
 SDIO updates (including 2.12.12 and 2.12.7 builds from the esp_hosted source)
