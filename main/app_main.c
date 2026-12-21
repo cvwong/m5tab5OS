@@ -35,7 +35,9 @@ static lv_display_t *start_display(void)
 #endif
         .flags = {
             .buff_dma = true,
-            .buff_spiram = false,
+            /* The P4 can DMA from PSRAM. Keeping the draw and rotation
+             * buffers there leaves internal RAM for Wi-Fi, USB and tasks. */
+            .buff_spiram = true,
             .sw_rotate = true,
         },
     };

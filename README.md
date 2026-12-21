@@ -5,9 +5,20 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.0 implements the full suite described below. The build is
-compile-verified; see [Verification](#verification) for the limits of that
-check.
+Version 2.0.1 implements the full suite described below. It builds with
+ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
+[Verification](#verification) for exactly what was and was not exercised.
+
+## Release notes
+
+- **2.0.1** — Fixed a boot-time LVGL allocation failure found on a physical
+  Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
+  SDMMC path was restored. Hardware bring-up also found that the factory
+  ESP32-C6 1.4.1 bootloader must be replaced with M5Stack's full 2.12.12 C6
+  image via the C6 programming pads; an app-only SDIO update was not
+  sufficient for the 2.12.x host to enumerate the C6.
+- **2.0.0** — Initial suite and release images. Not recommended for hardware
+  because of the display-buffer boot crash; use 2.0.1 or later.
 
 ## Applications
 
@@ -41,15 +52,20 @@ Shell features:
 - **ESP-IDF 5.5.7** (tested). Managed component versions are pinned in
   [`main/idf_component.yml`](main/idf_component.yml) and
   [`dependencies.lock`](dependencies.lock).
-- **ESP32-C6 ESP-Hosted firmware 2.12.12.** Some Tab5 units ship with an older
-  C6 image (for example 1.4.x) that is not compatible with the 2.12.12 host
-  stack. If Wi-Fi fails to start and the log reports a co-processor version
-  mismatch, update the C6 using M5Stack's
-  [bundled 2.12.12 C6 image](https://github.com/m5stack/M5Tab5-UserDemo/tree/main/platforms/tab5/wifi_c6_fw)
-  and their
-  [C6 restore guide](https://docs.m5stack.com/en/guide/tab5/c6_wifi_restore).
-  Updating the C6 is a separate step over its reserved UART interface; it is
-  not done by this project's OTA update.
+- **ESP32-C6 ESP-Hosted firmware 2.12.12 (full image).** The factory Tab5
+  ships with an older C6 image (for example 1.4.x) that is not compatible
+  with the 2.12.12 host stack. Flashing only the C6 application over SDIO
+  reported success in testing, and the C6 then reported version 2.12.x to an
+  older host, but the 2.12.x host still could not enumerate it over SDIO.
+  Flash M5Stack's full 2.12.12 C6 image
+  (`ESP32C6-WiFi-SDIO-Interface-V2.12.12-0985253_0x0.bin`, including its
+  bootloader and partition table) at address `0x0` through the C6
+  programming pads with a 3.3 V USB-UART adapter and M5Stack's
+  [C6 restore guide](https://docs.m5stack.com/en/guide/tab5/c6_wifi_restore),
+  or with M5Burner. The image is in M5Stack's
+  [Tab5 UserDemo firmware directory](https://github.com/m5stack/M5Tab5-UserDemo/tree/main/platforms/tab5/wifi_c6_fw).
+  This is a separate hardware step; it is not done by this project's OTA
+  update.
 - A FAT32 TF card; long filenames and UTF-8 names are supported by the
   firmware.
 - A USB-C data cable for flashing.
@@ -87,12 +103,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.0.bin`](dist/m5tab5os-v2.0.0.bin). It is flashed at
+[`dist/m5tab5os-v2.0.1.bin`](dist/m5tab5os-v2.0.1.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.0.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.1.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -102,15 +118,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.0-app.bin`](dist/m5tab5os-v2.0.0-app.bin). This is the
+[`dist/m5tab5os-v2.0.1-app.bin`](dist/m5tab5os-v2.0.1-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.0 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.1 files are:
 
 ```text
-014ac9f4a5ac98399add91d7c5bf65f97fe5555e1bc859fda951656448c653c1  m5tab5os-v2.0.0.bin
-134d44419bfcdaa2865ae49db03931142f7bc0d509bcee4611306f7d920300c4  m5tab5os-v2.0.0-app.bin
+79bb684229f61c0bad1824bacc87dcb9f9b2168683a16ab3aa44d1103ca5f6a2  m5tab5os-v2.0.1.bin
+d2404062eb6bd23fb579751aa698a86280508159f58fc23d3fab3cb3645a711b  m5tab5os-v2.0.1-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -301,8 +317,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.0.bin
-│   ├── m5tab5os-v2.0.0-app.bin
+│   ├── m5tab5os-v2.0.1.bin
+│   ├── m5tab5os-v2.0.1-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -358,11 +374,27 @@ The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
 
-No physical Tab5, network printer, USB IPP printer, USB drive, or remote SSH
-server was available in this environment. The display, touch, audio, Wi-Fi
-link, USB host paths, HTTP server, printer protocols, SSH/SFTP, and OTA flow
-have **not** been exercised on hardware. Treat those paths as requiring a
-bring-up check on a real unit before relying on them.
+Physical bring-up was done on one original Tab5 (ESP32-P4 rev v1.3, board
+version 2, 32 MB PSRAM). The 2.0.0 image failed at boot in LVGL because the
+internal-RAM draw buffers could not accommodate the rotation buffer. Version
+2.0.1 places those buffers in PSRAM; the display and touch controller then
+initialized, the home screen was confirmed by the operator, and the
+application reached `Startup complete`. TF-card mounting over SDMMC was
+confirmed during an earlier boot. The bring-up card was afterward left in a
+state that required a physical reinsertion following an experimental SD-SPI
+test, so the final card test needs that reinsertion.
+
+The C6 investigation found the unit on factory firmware **1.4.1**. App-only
+SDIO updates (including 2.12.12 and 2.12.7 builds from the esp_hosted source)
+were written successfully and were readable by an esp_hosted 1.4 host, but
+both the 2.12.12 and 2.12.7 hosts still failed to enumerate the C6. A full
+2.12.12 C6 image, including the bootloader, still needs to be flashed through
+the C6 UART pads. Wi-Fi was therefore not operational during this bring-up.
+
+Network printing, USB IPP printing, USB mass storage, audio playback, the
+HTTP share server, SSH/SFTP, OTA, and interactive editor/drawing/media/print
+workflows have **not** been exercised on hardware. Treat those paths as
+requiring their own bring-up checks.
 
 ## Third-party notices and licensing
 
