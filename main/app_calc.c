@@ -234,13 +234,13 @@ lv_obj_t *app_calc_create(lv_obj_t *parent)
                           LV_FLEX_ALIGN_END);
 
     s_expression_label = ui_label(display, "0", 28, theme->muted);
-    lv_obj_set_style_text_font(s_expression_label, ui_symbol_font(28), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_expression_label, ui_display_font(28), LV_PART_MAIN);
     lv_obj_set_width(s_expression_label, LV_PCT(100));
     lv_obj_set_style_text_align(s_expression_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_label_set_long_mode(s_expression_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
     s_result_label = ui_label(display, "", 32, theme->text);
-    lv_obj_set_style_text_font(s_result_label, ui_symbol_font(32), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_result_label, ui_display_font(32), LV_PART_MAIN);
     lv_obj_set_width(s_result_label, LV_PCT(100));
     lv_obj_set_style_text_align(s_result_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 

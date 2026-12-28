@@ -269,6 +269,7 @@ void ui_style_keyboard(lv_obj_t *object)
     lv_obj_set_style_bg_color(object, lv_color_hex(theme->panel_alt), LV_PART_ITEMS);
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_PART_ITEMS);
     lv_obj_set_style_text_color(object, lv_color_hex(theme->text), LV_PART_ITEMS);
+    lv_obj_set_style_text_font(object, ui_font(16), LV_PART_ITEMS);
     lv_obj_set_style_border_color(object, lv_color_hex(theme->border), LV_PART_ITEMS);
     lv_obj_set_style_border_width(object, 1, LV_PART_ITEMS);
     lv_obj_set_style_radius(object, 8, LV_PART_ITEMS);

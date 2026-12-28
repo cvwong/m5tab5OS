@@ -34,6 +34,10 @@ static bool s_provisioning;
 static bool s_prov_initialized;
 static bool s_has_credentials;
 static bool s_sntp_started;
+static bool s_ui_connect;
+static wifi_manager_scan_state_t s_scan_state = WIFI_MANAGER_SCAN_IDLE;
+static wifi_ap_record_t s_scan_results[WIFI_MANAGER_MAX_SCAN_RESULTS];
+static uint16_t s_scan_count;
 
 static bool flag_get(bool *flag)
 {
@@ -98,6 +102,85 @@ static void clear_station_info(void)
     s_status.ssid[0] = '\0';
     s_status.ip[0] = '\0';
     taskEXIT_CRITICAL(&s_lock);
+}
+
+static void scan_store_results(void)
+{
+    taskENTER_CRITICAL(&s_lock);
+    bool ours = s_scan_state == WIFI_MANAGER_SCAN_RUNNING;
+    taskEXIT_CRITICAL(&s_lock);
+    if (!ours) {
+        return;
+    }
+
+    uint16_t count = 0;
+    esp_err_t err = esp_wifi_scan_get_ap_num(&count);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not read scan result count: %s", esp_err_to_name(err));
+        taskENTER_CRITICAL(&s_lock);
+        s_scan_count = 0;
+        s_scan_state = WIFI_MANAGER_SCAN_FAILED;
+        taskEXIT_CRITICAL(&s_lock);
+        return;
+    }
+
+    if (count > WIFI_MANAGER_MAX_SCAN_RESULTS) {
+        count = WIFI_MANAGER_MAX_SCAN_RESULTS;
+    }
+    if (count > 0) {
+        err = esp_wifi_scan_get_ap_records(&count, s_scan_results);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Could not read scan results: %s", esp_err_to_name(err));
+        }
+    }
+    if (err != ESP_OK) {
+        taskENTER_CRITICAL(&s_lock);
+        s_scan_count = 0;
+        s_scan_state = WIFI_MANAGER_SCAN_FAILED;
+        taskEXIT_CRITICAL(&s_lock);
+        return;
+    }
+
+    /* Collapse multiple BSSIDs with the same SSID, keeping the strongest. */
+    uint16_t unique = 0;
+    for (uint16_t i = 0; i < count; ++i) {
+        if (s_scan_results[i].ssid[0] == '\0') {
+            continue;
+        }
+        bool merged = false;
+        for (uint16_t j = 0; j < unique; ++j) {
+            if (strncmp((const char *)s_scan_results[j].ssid,
+                        (const char *)s_scan_results[i].ssid,
+                        sizeof(s_scan_results[j].ssid)) == 0) {
+                if (s_scan_results[i].rssi > s_scan_results[j].rssi) {
+                    s_scan_results[j] = s_scan_results[i];
+                }
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            s_scan_results[unique++] = s_scan_results[i];
+        }
+    }
+    count = unique;
+
+    /* Strongest networks first. */
+    for (uint16_t i = 1; i < count; ++i) {
+        wifi_ap_record_t key = s_scan_results[i];
+        int j = (int)i - 1;
+        while (j >= 0 && s_scan_results[j].rssi < key.rssi) {
+            s_scan_results[j + 1] = s_scan_results[j];
+            --j;
+        }
+        s_scan_results[j + 1] = key;
+    }
+
+    taskENTER_CRITICAL(&s_lock);
+    s_scan_count = count;
+    s_scan_state = WIFI_MANAGER_SCAN_DONE;
+    taskEXIT_CRITICAL(&s_lock);
+    ESP_LOGI(TAG, "Scan found %u networks", (unsigned)count);
 }
 
 static void schedule_reconnect(uint32_t delay_ms)
@@ -188,6 +271,7 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
         case NETWORK_PROV_START:
             taskENTER_CRITICAL(&s_lock);
             s_provisioning = true;
+            s_ui_connect = false;
             taskEXIT_CRITICAL(&s_lock);
             update_state(WIFI_MGR_STATE_PROVISIONING, "Waiting for Wi-Fi credentials...");
             break;
@@ -210,11 +294,15 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
         case NETWORK_PROV_WIFI_CRED_FAIL: {
             network_prov_wifi_sta_fail_reason_t *reason =
                 (network_prov_wifi_sta_fail_reason_t *)data;
+            bool ui_connect;
             taskENTER_CRITICAL(&s_lock);
+            ui_connect = s_ui_connect;
             s_has_credentials = false;
             s_status.setup_failed = true;
+            s_ui_connect = false;
             taskEXIT_CRITICAL(&s_lock);
-            update_state(WIFI_MGR_STATE_PROVISIONING,
+            update_state(ui_connect ? WIFI_MGR_STATE_SETUP_FAILED
+                                    : WIFI_MGR_STATE_PROVISIONING,
                          (reason != NULL && *reason == NETWORK_PROV_WIFI_STA_AUTH_ERROR)
                              ? "Authentication failed. Check the Wi-Fi password."
                              : "Wi-Fi network not found. Check the SSID.");
@@ -241,6 +329,7 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
             deinit = s_prov_initialized;
             s_prov_initialized = false;
             setup_failed = s_status.setup_failed;
+            s_ui_connect = false;
             taskEXIT_CRITICAL(&s_lock);
 
             if (deinit) {
@@ -274,6 +363,10 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
 
     if (base == WIFI_EVENT) {
         switch (id) {
+        case WIFI_EVENT_SCAN_DONE:
+            scan_store_results();
+            break;
+
         case WIFI_EVENT_STA_START:
             if (!flag_get(&s_provisioning)) {
                 if (flag_get(&s_has_credentials)) {
@@ -337,8 +430,14 @@ static void event_handler(void *arg, esp_event_base_t base, int32_t id, void *da
             update_state(WIFI_MGR_STATE_CONNECTED, "Connected.");
             taskENTER_CRITICAL(&s_lock);
             s_status.setup_failed = false;
+            bool ui_connect = s_ui_connect;
+            s_ui_connect = false;
             taskEXIT_CRITICAL(&s_lock);
             start_sntp();
+            if (ui_connect && flag_get(&s_provisioning)) {
+                ESP_LOGI(TAG, "Stopping phone provisioning after on-device connect");
+                network_prov_mgr_stop_provisioning();
+            }
         }
     }
 }
@@ -390,6 +489,185 @@ esp_err_t wifi_manager_start_setup(void)
     if (err != ESP_OK && s_prov_initialized) {
         network_prov_mgr_deinit();
         s_prov_initialized = false;
+    }
+    return err;
+}
+
+esp_err_t wifi_manager_stop_setup(void)
+{
+    if (!s_inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!flag_get(&s_provisioning)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    ESP_LOGI(TAG, "Stopping SoftAP provisioning");
+    network_prov_mgr_stop_provisioning();
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_scan_start(void)
+{
+    if (!s_inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (flag_get(&s_provisioning)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    taskENTER_CRITICAL(&s_lock);
+    if (s_scan_state == WIFI_MANAGER_SCAN_RUNNING) {
+        taskEXIT_CRITICAL(&s_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_scan_state = WIFI_MANAGER_SCAN_RUNNING;
+    s_scan_count = 0;
+    taskEXIT_CRITICAL(&s_lock);
+
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    esp_err_t err = esp_wifi_get_mode(&mode);
+    if (err == ESP_OK) {
+        if (mode == WIFI_MODE_NULL) {
+            err = esp_wifi_set_mode(WIFI_MODE_STA);
+        } else if (mode == WIFI_MODE_AP) {
+            esp_wifi_stop();
+            err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+        }
+    }
+
+    wifi_scan_config_t scan_config = {
+        .ssid = NULL,
+        .bssid = NULL,
+        .channel = 0,
+        .show_hidden = false,
+        /* Passive scanning avoids transmit bursts and lowers peak current. */
+        .scan_type = WIFI_SCAN_TYPE_PASSIVE,
+        .scan_time = {
+            .passive = 120,
+        },
+    };
+
+    if (err == ESP_OK) {
+        err = esp_wifi_scan_start(&scan_config, false);
+    }
+    if (err == ESP_ERR_WIFI_NOT_STARTED) {
+        err = esp_wifi_start();
+        if (err == ESP_OK) {
+            err = esp_wifi_scan_start(&scan_config, false);
+        }
+    }
+    if (err != ESP_OK) {
+        taskENTER_CRITICAL(&s_lock);
+        s_scan_count = 0;
+        s_scan_state = WIFI_MANAGER_SCAN_FAILED;
+        taskEXIT_CRITICAL(&s_lock);
+        ESP_LOGW(TAG, "Wi-Fi scan failed: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+wifi_manager_scan_state_t wifi_manager_scan_state(void)
+{
+    taskENTER_CRITICAL(&s_lock);
+    wifi_manager_scan_state_t state = s_scan_state;
+    taskEXIT_CRITICAL(&s_lock);
+    return state;
+}
+
+uint16_t wifi_manager_scan_count(void)
+{
+    taskENTER_CRITICAL(&s_lock);
+    uint16_t count = s_scan_state == WIFI_MANAGER_SCAN_DONE ? s_scan_count : 0;
+    taskEXIT_CRITICAL(&s_lock);
+    return count;
+}
+
+bool wifi_manager_scan_get_result(uint16_t index, wifi_ap_record_t *result)
+{
+    if (result == NULL) {
+        return false;
+    }
+    taskENTER_CRITICAL(&s_lock);
+    bool ok = s_scan_state == WIFI_MANAGER_SCAN_DONE && index < s_scan_count;
+    if (ok) {
+        *result = s_scan_results[index];
+    }
+    taskEXIT_CRITICAL(&s_lock);
+    return ok;
+}
+
+esp_err_t wifi_manager_connect(const char *ssid, const char *password)
+{
+    if (!s_inited || ssid == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    size_t ssid_len = strlen(ssid);
+    size_t pass_len = password != NULL ? strlen(password) : 0;
+    if (ssid_len == 0 || ssid_len > 32 || pass_len > 64) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    wifi_config_t config = {0};
+    memcpy(config.sta.ssid, ssid, ssid_len);
+    if (pass_len > 0) {
+        memcpy(config.sta.password, password, pass_len);
+    }
+    ESP_LOGI(TAG, "Connecting to SSID %s", ssid);
+
+    if (flag_get(&s_provisioning)) {
+        esp_err_t err = network_prov_mgr_configure_wifi_sta(&config);
+        if (err == ESP_OK) {
+            taskENTER_CRITICAL(&s_lock);
+            s_ui_connect = true;
+            taskEXIT_CRITICAL(&s_lock);
+            update_ssid(ssid);
+            update_ip(NULL);
+            update_state(WIFI_MGR_STATE_CONNECTING, "Connecting to your Wi-Fi network...");
+        }
+        return err;
+    }
+
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    esp_err_t err = esp_wifi_get_mode(&mode);
+    if (err == ESP_OK) {
+        if (mode == WIFI_MODE_NULL) {
+            err = esp_wifi_set_mode(WIFI_MODE_STA);
+        } else if (mode == WIFI_MODE_AP) {
+            esp_wifi_stop();
+            err = esp_wifi_set_mode(WIFI_MODE_STA);
+        }
+    }
+    if (err == ESP_OK) {
+        err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    }
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_STA, &config);
+    }
+    if (err == ESP_OK) {
+        if (s_retry_timer != NULL) {
+            esp_timer_stop(s_retry_timer);
+        }
+        taskENTER_CRITICAL(&s_lock);
+        s_has_credentials = true;
+        s_ui_connect = false;
+        s_status.setup_failed = false;
+        taskEXIT_CRITICAL(&s_lock);
+        update_ssid(ssid);
+        update_ip(NULL);
+        update_state(WIFI_MGR_STATE_CONNECTING, "Connecting to Wi-Fi...");
+        esp_wifi_disconnect();
+        err = esp_wifi_connect();
+        if (err == ESP_ERR_WIFI_NOT_STARTED) {
+            err = esp_wifi_start();
+            if (err == ESP_OK) {
+                err = esp_wifi_connect();
+            }
+        }
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Could not connect to %s: %s", ssid, esp_err_to_name(err));
     }
     return err;
 }

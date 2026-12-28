@@ -78,7 +78,7 @@ static lv_obj_t *create_alarm_card(lv_obj_t *parent, int index)
     lv_obj_set_style_min_width(index_label, 28, LV_PART_MAIN);
 
     s_time_labels[index] = ui_label(card, "00:00", 48, theme->text);
-    lv_obj_set_style_text_font(s_time_labels[index], ui_symbol_font(48), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_time_labels[index], ui_display_font(48), LV_PART_MAIN);
     lv_obj_set_style_min_width(s_time_labels[index], 190, LV_PART_MAIN);
 
     static const char *const labels[] = {"H-", "H+", "M-", "M+"};

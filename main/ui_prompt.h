@@ -15,5 +15,7 @@ typedef bool (*ui_prompt_save_cb_t)(const char *text, void *user_data);
  */
 void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t save_cb,
                     void *user_data);
+void ui_prompt_open_password(i18n_str_t title, const char *initial,
+                             ui_prompt_save_cb_t save_cb, void *user_data);
 void ui_prompt_close(void);
 bool ui_prompt_is_open(void);

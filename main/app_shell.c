@@ -15,6 +15,7 @@
 #include "ui_kit.h"
 #include "ui_prompt.h"
 #include "wifi_manager.h"
+#include "wifi_setup_ui.h"
 
 #define TOP_BAR_HEIGHT 48
 #define SIDEBAR_WIDTH 58
@@ -202,7 +203,7 @@ static void create_top_bar(void)
     s_usb_icon = ui_icon(status, LV_SYMBOL_USB, 20, theme->muted);
     s_wifi_icon = ui_icon(status, LV_SYMBOL_WIFI, 20, theme->muted);
     s_clock = ui_label(status, "--:--", 20, theme->text);
-    lv_obj_set_style_text_font(s_clock, ui_symbol_font(20), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_clock, ui_display_font(20), LV_PART_MAIN);
 }
 
 static void create_sidebar(void)
@@ -250,6 +251,13 @@ static void modal_restart_clicked(lv_event_t *event)
     esp_restart();
 }
 
+static void modal_networks_clicked(lv_event_t *event)
+{
+    (void)event;
+    hide_wifi_modal();
+    wifi_setup_ui_open();
+}
+
 static void create_wifi_modal(void)
 {
     const theme_palette_t *theme = theme_palette();
@@ -285,12 +293,15 @@ static void create_wifi_modal(void)
     lv_label_set_long_mode(s_wifi_message, LV_LABEL_LONG_WRAP);
     lv_obj_set_hidden(s_wifi_message, true);
 
+    lv_obj_t *networks = ui_button_i18n(panel, STR_WIFI_NETWORKS, 200, 56,
+                                         UI_BUTTON_PRIMARY, modal_networks_clicked, NULL);
+    lv_obj_set_pos(networks, 30, 476);
     lv_obj_t *close = ui_button_i18n(panel, STR_CLOSE, 160, 56, UI_BUTTON_SECONDARY,
                                      modal_close_clicked, NULL);
-    lv_obj_set_pos(close, 380, 476);
+    lv_obj_set_pos(close, 250, 476);
     lv_obj_t *cancel = ui_button_i18n(panel, STR_CANCEL_RESTART, 240, 56,
                                       UI_BUTTON_SECONDARY, modal_restart_clicked, NULL);
-    lv_obj_set_pos(cancel, 560, 476);
+    lv_obj_set_pos(cancel, 430, 476);
 
     lv_obj_set_hidden(s_wifi_overlay, true);
     s_wifi_modal_visible = false;
@@ -449,6 +460,12 @@ void app_shell_show_wifi_setup(void)
     show_wifi_modal(&status);
 }
 
+void app_shell_show_wifi_networks(void)
+{
+    hide_wifi_modal();
+    wifi_setup_ui_open();
+}
+
 void app_shell_set_sidebar_visible(bool visible)
 {
     s_sidebar_visible = visible;
@@ -514,6 +531,7 @@ static void shell_tick_cb(lv_timer_t *timer)
 
     if (wifi.state == WIFI_MGR_STATE_PROVISIONING) {
         if (s_last_wifi_state != WIFI_MGR_STATE_PROVISIONING && !s_wifi_modal_visible) {
+            wifi_setup_ui_close();
             show_wifi_modal(&wifi);
         }
         if (s_wifi_modal_visible) {

@@ -25,10 +25,13 @@ const char *i18n(i18n_str_t id);
 /**
  * @brief Font for the current language, with the requested visual size.
  *
- * Chinese text uses the built-in Source Han Sans CJK bitmap fonts, which are
- * only available in 14 and 16 pixel sizes.
+ * Chinese text uses the built-in Source Han Sans CJK bitmap font, which is
+ * available at 16 pixels.
  */
 const lv_font_t *ui_font(int size);
+
+/** Font for numeric and clock displays; always Latin, scaled like ui_font(). */
+const lv_font_t *ui_display_font(int size);
 
 /** Font used for LVGL symbol glyphs, independent of the UI language. */
 const lv_font_t *ui_symbol_font(int size);

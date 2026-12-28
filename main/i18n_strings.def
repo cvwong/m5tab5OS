@@ -214,3 +214,17 @@ I18N(STR_SHARE_URL, "Open this address in a computer browser:", "在电脑浏览
 I18N(STR_SHARE_NOTE,
      "Anyone on this Wi-Fi network can browse, download, upload and delete files on the TF card.",
      "同一 Wi-Fi 网络中的任何人都可以浏览、下载、上传和删除 TF 卡上的文件。")
+
+I18N(STR_WIFI_NETWORKS, "Wi-Fi networks", "Wi-Fi 网络")
+I18N(STR_WIFI_SCANNING, "Scanning for networks...", "正在扫描网络…")
+I18N(STR_WIFI_SCAN_FAILED, "Could not scan for networks.", "无法扫描网络。")
+I18N(STR_WIFI_NO_NETWORKS, "No Wi-Fi networks found.", "未找到 Wi-Fi 网络。")
+I18N(STR_WIFI_SELECT_NETWORK, "Select a network.", "请选择网络。")
+I18N(STR_WIFI_RESCAN, "Scan again", "重新扫描")
+I18N(STR_WIFI_PHONE_SETUP, "Phone setup", "手机配网")
+I18N(STR_WIFI_PASSWORD, "Wi-Fi password", "Wi-Fi 密码")
+I18N(STR_WIFI_CONNECT, "Connect", "连接")
+I18N(STR_WIFI_OPEN, "Open", "开放")
+I18N(STR_WIFI_SECURED, "Secured", "加密")
+I18N(STR_WIFI_CONNECT_FAILED, "Could not start the connection.", "无法开始连接。")
+I18N(STR_WIFI_STOPPING_SETUP, "Stopping phone setup...", "正在停止手机配网…")

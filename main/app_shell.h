@@ -15,6 +15,9 @@ void app_shell_rebuild(void);
 /** Start provisioning if needed, then show the Wi-Fi setup panel. */
 void app_shell_show_wifi_setup(void);
 
+/** Show the on-device Wi-Fi scan and connect screen. */
+void app_shell_show_wifi_networks(void);
+
 const app_descriptor_t *app_shell_current(void);
 const char *app_shell_launch_arg(void);
 

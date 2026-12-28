@@ -135,9 +135,9 @@ static const char *wifi_button_text(wifi_manager_state_t state)
     case WIFI_MGR_STATE_SETUP_FAILED:
         return i18n(STR_TRY_AGAIN);
     case WIFI_MGR_STATE_CONNECTED:
-        return i18n(STR_CHANGE_WIFI);
+        return i18n(STR_WIFI_PHONE_SETUP);
     default:
-        return i18n(STR_SETUP_WIFI);
+        return i18n(STR_WIFI_PHONE_SETUP);
     }
 }
 
@@ -170,6 +170,12 @@ static void wifi_button_clicked(lv_event_t *event)
     app_shell_show_wifi_setup();
 }
 
+static void wifi_scan_clicked(lv_event_t *event)
+{
+    (void)event;
+    app_shell_show_wifi_networks();
+}
+
 static void create_network_card(lv_obj_t *root)
 {
     const theme_palette_t *theme = theme_palette();
@@ -179,7 +185,10 @@ static void create_network_card(lv_obj_t *root)
     lv_obj_t *row = make_row(card);
     s_wifi_status = ui_label(row, "", 20, theme->text);
     make_spacer(row);
-    s_wifi_button = ui_button(row, "", 210, 44, UI_BUTTON_PRIMARY, wifi_button_clicked, NULL);
+    lv_obj_t *scan_button = ui_button_i18n(row, STR_WIFI_NETWORKS, 210, 44,
+                                           UI_BUTTON_PRIMARY, wifi_scan_clicked, NULL);
+    (void)scan_button;
+    s_wifi_button = ui_button(row, "", 210, 44, UI_BUTTON_SECONDARY, wifi_button_clicked, NULL);
 
     lv_obj_t *network_row = make_row(card);
     lv_obj_t *network_caption = ui_label_i18n(network_row, STR_NETWORK, 16, theme->muted);
@@ -289,7 +298,7 @@ static void create_display_card(lv_obj_t *root)
     lv_obj_add_event_cb(s_brightness_slider, brightness_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_brightness_slider, brightness_changed, LV_EVENT_RELEASED, NULL);
     s_brightness_value = ui_label(brightness_row, "", 28, theme->text);
-    lv_obj_set_style_text_font(s_brightness_value, ui_symbol_font(28), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_brightness_value, ui_display_font(28), LV_PART_MAIN);
     char brightness_text[8];
     snprintf(brightness_text, sizeof(brightness_text), "%u%%", brightness);
     ui_label_set_text(s_brightness_value, brightness_text);

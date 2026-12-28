@@ -115,7 +115,7 @@ static void show_ringing(const alarm_t *alarm)
     char time_text[8];
     snprintf(time_text, sizeof(time_text), "%02u:%02u", alarm->hour, alarm->minute);
     lv_obj_t *time_label = ui_label(panel, time_text, 48, theme->text);
-    lv_obj_set_style_text_font(time_label, ui_symbol_font(48), LV_PART_MAIN);
+    lv_obj_set_style_text_font(time_label, ui_display_font(48), LV_PART_MAIN);
     lv_obj_align(time_label, LV_ALIGN_CENTER, 0, 14);
 
     lv_obj_t *stop = ui_button_i18n(panel, STR_STOP, 180, 56, UI_BUTTON_PRIMARY,

@@ -5,12 +5,22 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.3 implements the full suite described below. It builds with
+Version 2.0.4 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.4** — Larger UI fonts throughout the suite (captions, body text,
+  buttons, titles, headings, and the on-screen keyboard). Adds an on-device
+  **Wi-Fi networks** screen that scans, accepts the password on the Tab5,
+  and joins a network without a phone; the existing SoftAP flow remains as
+  **Phone setup**. Scanning stops the provisioning SoftAP first and uses a
+  passive scan to lower peak current. Fixes the ESP32-C6 reset/enable
+  polarity in `sdkconfig.defaults`: the previous active-low setting held the
+  C6 in reset unless the C6 UART adapter was attached and masking the
+  problem. On the bring-up unit the C6 now enumerates without the adapter;
+  the on-device scan listed 24 networks and joined a WPA2 network.
 - **2.0.3** — Derive the provisioning SoftAP name from the ESP32-C6's Wi-Fi
   MAC with `esp_wifi_get_mac()`. The previous P4-side `esp_read_mac()` lookup
   failed on the Tab5, so the name always fell back to `PROV_000000`. Verified
@@ -28,7 +38,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.3 or later.
+  because of the display-buffer boot crash; use 2.0.4 or later.
 
 ## Applications
 
@@ -75,7 +85,14 @@ Shell features:
   This is a separate hardware step; it is not done by this project's OTA
   update. Write it to the C6's own UART/USB-TTL port, not to the Tab5 USB-C
   port, which is the ESP32-P4 USB-serial/JTAG port. An app-only C6 update was
-  not retested after the 2.0.2 host-side initialization fix.
+  not retested after the 2.0.2 host-side initialization fix. The C6 UART
+  adapter is only needed for the flash: 2.0.4 fixes the C6 reset/enable
+  polarity, so the suite brings up the C6 without the adapter attached.
+- A stable **5 V/3 A USB-C supply or a charged internal battery**. The
+  display and C6 Wi-Fi can draw enough current to brown out the ESP32-P4 on
+  a weak USB port or hub (`E BOD: Brownout detector was triggered`). The
+  passive scan in 2.0.4 lowers peak current, but an adequate supply is still
+  required; reducing display brightness also helps.
 - A FAT32 TF card; long filenames and UTF-8 names are supported by the
   firmware.
 - A USB-C data cable for flashing.
@@ -113,12 +130,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.3.bin`](dist/m5tab5os-v2.0.3.bin). It is flashed at
+[`dist/m5tab5os-v2.0.4.bin`](dist/m5tab5os-v2.0.4.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.3.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.4.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -128,15 +145,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.3-app.bin`](dist/m5tab5os-v2.0.3-app.bin). This is the
+[`dist/m5tab5os-v2.0.4-app.bin`](dist/m5tab5os-v2.0.4-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.3 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.4 files are:
 
 ```text
-414294fdbfd9baa2274c658e3126555d958a7763f25c8111ee7338b1eeed1e77  m5tab5os-v2.0.3.bin
-bc2abf150153b253f772c4fa26e747fc5016e1537ae67fca1605e31f9cac5c7c  m5tab5os-v2.0.3-app.bin
+6706a4006e6605d2a617cd58d7450c1037035c245683f8feb7be2dde041ef410  m5tab5os-v2.0.4.bin
+f7da97394f882114b5ab56c3ce1d1ea44771db3640cc70bba238056ab0879563  m5tab5os-v2.0.4-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -161,8 +178,24 @@ generated locally and is not committed.
 
 ## Wi-Fi setup
 
-On first boot, or after selecting **Change Wi-Fi**, the firmware starts a
-temporary provisioning SoftAP and opens the **Set up Wi-Fi** screen.
+The Tab5 can join a network entirely on-device, or use phone provisioning.
+
+### On-device Wi-Fi networks
+
+1. Open **Settings → Wi-Fi → Wi-Fi networks**, or **Wi-Fi networks** on the
+   **Set up Wi-Fi** panel.
+2. The Tab5 scans and lists nearby networks, strongest first. If phone setup
+   was running, the firmware stops that SoftAP and then scans passively; the
+   status line shows **Stopping phone setup...** briefly.
+3. Tap an open network to join it, or tap a secured network, enter the
+   password with the on-screen keyboard, and press **Connect**.
+4. **Scan again** rescans. The credentials are saved, and the Tab5 reconnects
+   automatically on later boots.
+
+### Phone setup (SoftAP provisioning)
+
+The **Phone setup** button starts a temporary provisioning SoftAP and opens
+the **Set up Wi-Fi** screen.
 
 1. Connect a phone or computer to the displayed `PROV_XXXXXX` network.
 2. Open the **Espressif ESP SoftAP Provisioning** app.
@@ -174,11 +207,11 @@ Wi-Fi MAC address. The provisioning exchange itself is protected by Espressif
 Security 1 using the PoP; the PoP is shown on the setup screen and can be
 changed in menuconfig.
 
-- **Close** hides the setup screen but leaves provisioning running. Use
-  **Show Setup** on the Wi-Fi card to reopen it.
+- **Close** hides the setup screen but leaves provisioning running. Press
+  **Phone setup** in Settings to reopen it.
 - **Cancel & Restart** leaves provisioning and reboots the Tab5. It is the
   quick way out if setup was started by accident.
-- **Change Wi-Fi** can be used at any time to provision a different network.
+- **Phone setup** can be used at any time to provision a different network.
 
 For a machine-only workflow, the ESP-IDF `esp_prov` tool can also be used in
 SoftAP mode.
@@ -327,8 +360,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.3.bin
-│   ├── m5tab5os-v2.0.3-app.bin
+│   ├── m5tab5os-v2.0.4.bin
+│   ├── m5tab5os-v2.0.4-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -357,6 +390,7 @@ chained to a CA in the ESP-IDF bundle.
     ├── font8x8_basic.h         # vendored drawing font
     ├── hosted_init.c           # defers esp_hosted_init until the C6 is powered
     ├── wifi_manager.c / ota_manager.c
+    ├── wifi_setup_ui.c / wifi_setup_ui.h  # on-device Wi-Fi scan/join screen
     └── Kconfig.projbuild
 ```
 
@@ -373,6 +407,9 @@ Key implementation notes:
   redirects the constructor's call with `-Wl,--wrap=esp_hosted_init`; the
   Wi-Fi manager allows the real initialization after the C6 is powered. The
   `esp_hosted` component itself remains the unmodified managed dependency.
+- The Tab5 C6 reset/enable line is active-high. `sdkconfig.defaults` selects
+  `CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH`; the earlier active-low value
+  left the C6 held in reset unless the C6 UART adapter was attached.
 - OTA uses `esp_https_ota`, with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`.
 - FATFS is built with `CONFIG_FATFS_LFN_HEAP=y`, `CONFIG_FATFS_MAX_LFN=255`,
   and UTF-8 API encoding.
@@ -386,7 +423,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.3 MB
-application image (`0x246790` bytes), leaving 67% free in each 7 MB OTA slot.
+application image (`0x239f10` bytes), leaving 68% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -405,6 +442,15 @@ touch, TF-card mount, and `Startup complete` again, with the Wi-Fi result
 described below. Version 2.0.3 additionally fixes the provisioning SoftAP
 name, which now comes from the C6's Wi-Fi MAC.
 
+The 2.0.4 image adds the larger fonts and the on-device Wi-Fi flow. With the
+C6 on the full 2.12.12 image and the C6 UART adapter removed, the bring-up
+unit listed 24 networks, opened the password prompt, joined a WPA2 network
+(`192.168.52.249` on `home-net-ex`), reconnected automatically after reboot,
+and rescanned repeatedly without a brownout or reset. The operator also
+reported that touch response became intermittent when the unit was hot; the
+ST7123 controller initialized normally at every boot, so this is treated as
+a thermal/hardware issue and was not changed in 2.0.4.
+
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
 builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
@@ -412,16 +458,19 @@ runs with the full 2.12.12 C6 image. The cause was the esp_hosted 2.x
 initialization constructor running before `app_main()` could enable the C6
 power rail; it was not a C6 bootloader problem. Version 2.0.2 defers that
 initialization; version 2.0.3 also uses the C6's MAC for the provisioning
-name. In the final boot log the C6 reports `Card init success` and
-`Identified slave [esp32c6]`, and the provisioning SoftAP starts
-(`PROV_94F0F0` on the bring-up unit). The provisioning handshake and joining
-a network were not exercised in this bring-up.
+name. Version 2.0.4 corrects the C6 reset/enable polarity; the previous
+active-low setting held the C6 in reset unless the C6 UART adapter was
+attached. In the final boot log the C6 reports `Card init success` and
+`Identified slave [esp32c6]` without the adapter, and the provisioning
+SoftAP starts (`PROV_94F0F0` on the bring-up unit). The on-device scan,
+password prompt, WPA2 join, IP assignment and rescans were exercised on
+hardware in 2.0.4; the phone-provisioning handshake was not.
 
-Wi-Fi provisioning completion and an actual network connection, network
-printing, USB IPP printing, USB mass storage, audio playback, the HTTP share
-server, SSH/SFTP, OTA, and interactive editor/drawing/media/print workflows
-have **not** been exercised on hardware. Treat those paths as requiring their
-own bring-up checks.
+Phone provisioning through the SoftAP app, network printing, USB IPP
+printing, USB mass storage, audio playback, the HTTP share server, SSH/SFTP,
+OTA, and interactive editor/drawing/media/print workflows have **not** been
+exercised on hardware. Treat those paths as requiring their own bring-up
+checks.
 
 ## Third-party notices and licensing
 

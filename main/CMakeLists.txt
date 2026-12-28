@@ -29,6 +29,7 @@ idf_component_register(
         "ui_kit.c"
         "ui_prompt.c"
         "wifi_manager.c"
+        "wifi_setup_ui.c"
     INCLUDE_DIRS "."
     REQUIRES
         app_update

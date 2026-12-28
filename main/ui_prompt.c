@@ -62,8 +62,8 @@ static void keyboard_event(lv_event_t *event)
     }
 }
 
-void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t save_cb,
-                    void *user_data)
+static void prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t save_cb,
+                        void *user_data, bool password, i18n_str_t save_label)
 {
     ui_prompt_close();
     s_save_cb = save_cb;
@@ -85,6 +85,7 @@ void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t s
     lv_obj_set_size(s_textarea, 780, 56);
     lv_obj_set_pos(s_textarea, 30, 64);
     lv_obj_set_style_text_font(s_textarea, ui_font(20), LV_PART_MAIN);
+    lv_textarea_set_password_mode(s_textarea, password);
 
     s_error = ui_label(panel, "", 14, theme->danger);
     lv_obj_set_pos(s_error, 30, 128);
@@ -93,7 +94,7 @@ void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t s
     lv_obj_t *cancel = ui_button_i18n(panel, STR_FILES_CANCEL, 160, 48,
                                       UI_BUTTON_SECONDARY, cancel_clicked, NULL);
     lv_obj_set_pos(cancel, 460, 174);
-    lv_obj_t *save = ui_button_i18n(panel, STR_SAVE, 170, 48, UI_BUTTON_PRIMARY,
+    lv_obj_t *save = ui_button_i18n(panel, save_label, 170, 48, UI_BUTTON_PRIMARY,
                                     save_clicked, NULL);
     lv_obj_set_pos(save, 640, 174);
 
@@ -105,4 +106,16 @@ void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t s
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_event_cb(keyboard, keyboard_event, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(keyboard, keyboard_event, LV_EVENT_CANCEL, NULL);
+}
+
+void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t save_cb,
+                    void *user_data)
+{
+    prompt_open(title, initial, save_cb, user_data, false, STR_SAVE);
+}
+
+void ui_prompt_open_password(i18n_str_t title, const char *initial,
+                             ui_prompt_save_cb_t save_cb, void *user_data)
+{
+    prompt_open(title, initial, save_cb, user_data, true, STR_WIFI_CONNECT);
 }
