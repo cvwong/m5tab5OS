@@ -207,6 +207,10 @@ static lv_obj_t *make_key(lv_obj_t *parent, const char *text, ui_button_style_t 
                           const char *key)
 {
     lv_obj_t *button = ui_button(parent, text, 280, 86, style, key_pressed, (void *)key);
+    lv_obj_t *label = ui_button_label(button);
+    if (label != NULL) {
+        lv_obj_set_style_text_font(label, ui_display_font(32), LV_PART_MAIN);
+    }
     return button;
 }
 

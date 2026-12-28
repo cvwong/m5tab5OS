@@ -1,9 +1,12 @@
 #include "app_settings_ui.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "app_registry.h"
 #include "app_settings.h"
@@ -13,7 +16,9 @@
 #include "ota_manager.h"
 #include "storage.h"
 #include "theme.h"
+#include "time_service.h"
 #include "ui_kit.h"
+#include "ui_prompt.h"
 #include "wifi_manager.h"
 
 static lv_obj_t *s_wifi_status;
@@ -30,6 +35,14 @@ static lv_obj_t *s_ota_button;
 
 static lv_obj_t *s_storage_sd;
 static lv_obj_t *s_storage_usb;
+
+static lv_obj_t *s_time_now;
+static lv_obj_t *s_time_zone;
+static lv_obj_t *s_time_ntp_status;
+static bool s_time_ntp_pending;
+static uint32_t s_time_ntp_count;
+static uint32_t s_time_ntp_started_ms;
+static uint32_t s_time_ntp_message_until_ms;
 
 static uint32_t s_shortcut_mask;
 static int s_last_wifi_state = -1;
@@ -291,7 +304,8 @@ static void create_display_card(lv_obj_t *root)
     lv_obj_set_width(brightness_caption, 220);
     s_brightness_slider = lv_slider_create(brightness_row);
     ui_style_slider(s_brightness_slider);
-    lv_obj_set_size(s_brightness_slider, 340, 16);
+    lv_obj_set_size(s_brightness_slider, 340, 28);
+    lv_obj_set_ext_click_area(s_brightness_slider, 16);
     lv_slider_set_range(s_brightness_slider, 5, 100);
     uint8_t brightness = app_settings_get_brightness(70);
     lv_slider_set_value(s_brightness_slider, brightness, LV_ANIM_OFF);
@@ -302,6 +316,174 @@ static void create_display_card(lv_obj_t *root)
     char brightness_text[8];
     snprintf(brightness_text, sizeof(brightness_text), "%u%%", brightness);
     ui_label_set_text(s_brightness_value, brightness_text);
+}
+
+static void format_utc_offset(int minutes, char *out, size_t size)
+{
+    int absolute = minutes < 0 ? -minutes : minutes;
+    snprintf(out, size, "UTC%c%02d:%02d", minutes >= 0 ? '+' : '-', absolute / 60,
+             absolute % 60);
+}
+
+static void time_sync_clicked(lv_event_t *event)
+{
+    (void)event;
+    s_time_ntp_message_until_ms = 0;
+    if (!wifi_manager_is_connected()) {
+        s_time_ntp_pending = false;
+        if (s_time_ntp_status != NULL) {
+            ui_label_set_i18n(s_time_ntp_status, STR_TIME_NEED_WIFI);
+        }
+        s_time_ntp_message_until_ms = lv_tick_get() + 5000;
+        return;
+    }
+    s_time_ntp_count = wifi_manager_ntp_sync_count();
+    s_time_ntp_started_ms = lv_tick_get();
+    s_time_ntp_pending = true;
+    if (wifi_manager_sync_time() != ESP_OK) {
+        s_time_ntp_pending = false;
+        if (s_time_ntp_status != NULL) {
+            ui_label_set_i18n(s_time_ntp_status, STR_TIME_SYNC_FAILED);
+        }
+        s_time_ntp_message_until_ms = lv_tick_get() + 5000;
+        return;
+    }
+    if (s_time_ntp_status != NULL) {
+        ui_label_set_i18n(s_time_ntp_status, STR_TIME_SYNCING);
+    }
+}
+
+static bool time_set_saved(const char *text, void *user_data)
+{
+    (void)user_data;
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    if (text == NULL ||
+        sscanf(text, "%d-%d-%d %d:%d", &year, &month, &day, &hour, &minute) != 5) {
+        return false;
+    }
+    return time_service_set_local(year, month, day, hour, minute);
+}
+
+static void time_set_clicked(lv_event_t *event)
+{
+    (void)event;
+    char initial[32];
+    time_t now = time(NULL);
+    if (now >= 1700000000) {
+        struct tm local;
+        localtime_r(&now, &local);
+        strftime(initial, sizeof(initial), "%Y-%m-%d %H:%M", &local);
+    } else {
+        snprintf(initial, sizeof(initial), "2026-01-01 00:00");
+    }
+    ui_prompt_open(STR_TIME_SET_PROMPT, initial, time_set_saved, NULL);
+}
+
+static bool time_zone_saved(const char *text, void *user_data)
+{
+    (void)user_data;
+    if (text == NULL || text[0] == '\0') {
+        return false;
+    }
+    char *end = NULL;
+    float hours = strtof(text, &end);
+    if (end == text || *end != '\0' || !isfinite(hours) || hours < -12.0f ||
+        hours > 14.0f) {
+        return false;
+    }
+    int minutes = (int)lroundf(hours * 60.0f);
+    if (minutes < -720 || minutes > 840) {
+        return false;
+    }
+    return time_service_set_utc_offset_minutes(minutes);
+}
+
+static void time_zone_clicked(lv_event_t *event)
+{
+    (void)event;
+    char initial[16];
+    snprintf(initial, sizeof(initial), "%g", (double)time_service_utc_offset_minutes() / 60.0);
+    ui_prompt_open(STR_TIME_ZONE_PROMPT, initial, time_zone_saved, NULL);
+}
+
+static void update_time_section(void)
+{
+    if (s_time_now == NULL) {
+        return;
+    }
+    time_t now = time(NULL);
+    if (now >= 1700000000) {
+        struct tm local;
+        localtime_r(&now, &local);
+        char text[32];
+        strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &local);
+        ui_label_set_text(s_time_now, text);
+    } else {
+        ui_label_set_i18n(s_time_now, STR_TIME_NOT_SET);
+    }
+    if (s_time_zone != NULL) {
+        char zone[24];
+        format_utc_offset(time_service_utc_offset_minutes(), zone, sizeof(zone));
+        ui_label_set_text(s_time_zone, zone);
+    }
+    if (s_time_ntp_status == NULL) {
+        return;
+    }
+    if (s_time_ntp_pending) {
+        uint32_t count = wifi_manager_ntp_sync_count();
+        if (count != s_time_ntp_count) {
+            s_time_ntp_pending = false;
+            ui_label_set_i18n(s_time_ntp_status, STR_TIME_SYNCED);
+            s_time_ntp_message_until_ms = lv_tick_get() + 5000;
+        } else if (lv_tick_get() - s_time_ntp_started_ms >= 15000) {
+            s_time_ntp_pending = false;
+            ui_label_set_i18n(s_time_ntp_status, STR_TIME_SYNC_FAILED);
+            s_time_ntp_message_until_ms = lv_tick_get() + 5000;
+        } else {
+            ui_label_set_i18n(s_time_ntp_status, STR_TIME_SYNCING);
+        }
+    } else if (s_time_ntp_message_until_ms == 0 ||
+               (int32_t)(lv_tick_get() - s_time_ntp_message_until_ms) >= 0) {
+        char text[96];
+        snprintf(text, sizeof(text), "%s%s", i18n(STR_TIME_NTP_PREFIX),
+                 time_service_ntp_server());
+        ui_label_set_text(s_time_ntp_status, text);
+        s_time_ntp_message_until_ms = 0;
+    }
+}
+
+static void create_time_card(lv_obj_t *root)
+{
+    const theme_palette_t *theme = theme_palette();
+    lv_obj_t *card = make_card(root);
+    ui_label_i18n(card, STR_SETTINGS_TIME, 20, theme->text);
+
+    lv_obj_t *now_row = make_row(card);
+    ui_label_i18n(now_row, STR_TIME_NOW, 16, theme->muted);
+    make_spacer(now_row);
+    s_time_now = ui_label(now_row, "", 20, theme->text);
+    lv_obj_set_style_text_font(s_time_now, ui_display_font(20), LV_PART_MAIN);
+
+    lv_obj_t *zone_row = make_row(card);
+    ui_label_i18n(zone_row, STR_TIME_ZONE, 16, theme->muted);
+    make_spacer(zone_row);
+    s_time_zone = ui_label(zone_row, "", 16, theme->text);
+    ui_button_i18n(zone_row, STR_TIME_SET_ZONE, 100, 44, UI_BUTTON_SECONDARY,
+                   time_zone_clicked, NULL);
+
+    lv_obj_t *buttons = make_row(card);
+    ui_button_i18n(buttons, STR_TIME_SYNC_NTP, 230, 46, UI_BUTTON_PRIMARY,
+                   time_sync_clicked, NULL);
+    ui_button_i18n(buttons, STR_TIME_SET, 230, 46, UI_BUTTON_SECONDARY,
+                   time_set_clicked, NULL);
+
+    s_time_ntp_status = ui_label(card, "", 14, theme->muted);
+    lv_obj_set_width(s_time_ntp_status, LV_PCT(100));
+    lv_label_set_long_mode(s_time_ntp_status, LV_LABEL_LONG_WRAP);
 }
 
 static void create_language_card(lv_obj_t *root)
@@ -517,6 +699,7 @@ void app_settings_ui_tick(void)
     update_wifi_section();
     update_ota_section();
     update_storage_section();
+    update_time_section();
 }
 
 lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
@@ -525,6 +708,11 @@ lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
     s_ota_status = NULL;
     s_storage_sd = NULL;
     s_storage_usb = NULL;
+    s_time_now = NULL;
+    s_time_zone = NULL;
+    s_time_ntp_status = NULL;
+    s_time_ntp_pending = false;
+    s_time_ntp_message_until_ms = 0;
     s_last_wifi_state = -1;
     s_last_ota_state = -1;
     s_last_ota_progress = -1;
@@ -540,6 +728,7 @@ lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
 
     create_network_card(root);
     create_display_card(root);
+    create_time_card(root);
     create_language_card(root);
     create_sidebar_card(root);
     create_firmware_card(root);
@@ -548,5 +737,6 @@ lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
     update_wifi_section();
     update_ota_section();
     update_storage_section();
+    update_time_section();
     return root;
 }

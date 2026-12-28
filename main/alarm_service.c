@@ -102,7 +102,7 @@ static void show_ringing(const alarm_t *alarm)
 
     const theme_palette_t *theme = theme_palette();
     s_ring_started = time(NULL);
-    audio_player_play_tone(880, 0, true);
+    audio_player_play_alarm(0);
     s_ring_overlay = ui_overlay_create(lv_layer_top());
     lv_obj_t *panel = ui_modal_panel(s_ring_overlay, 460, 300);
 

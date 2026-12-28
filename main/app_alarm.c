@@ -14,7 +14,7 @@ static lv_obj_t *s_time_labels[ALARM_COUNT];
 static void test_sound_clicked(lv_event_t *event)
 {
     (void)event;
-    audio_player_play_tone(880, 2000, false);
+    audio_player_play_alarm(1800);
 }
 
 static void refresh_row(int index)

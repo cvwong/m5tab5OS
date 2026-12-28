@@ -375,7 +375,16 @@ static void composite_region(int x0, int y0, int x1, int y1)
     }
 
     if (s_image != NULL) {
-        lv_area_t area = { .x1 = x0, .y1 = y0, .x2 = x1, .y2 = y1 };
+        /* lv_obj_invalidate_area() takes absolute screen coordinates; the
+         * dirty rectangle above is in canvas pixels. */
+        lv_area_t image_coords;
+        lv_obj_get_coords(s_image, &image_coords);
+        lv_area_t area = {
+            .x1 = image_coords.x1 + x0,
+            .y1 = image_coords.y1 + y0,
+            .x2 = image_coords.x1 + x1,
+            .y2 = image_coords.y1 + y1,
+        };
         lv_obj_invalidate_area(s_image, &area);
     }
 }
@@ -1407,7 +1416,8 @@ static void create_options_panel(lv_obj_t *main_row)
     s_size_slider = lv_slider_create(panel);
     ui_style_slider(s_size_slider);
     lv_obj_set_width(s_size_slider, LV_PCT(100));
-    lv_obj_set_height(s_size_slider, 16);
+    lv_obj_set_height(s_size_slider, 28);
+    lv_obj_set_ext_click_area(s_size_slider, 16);
     lv_slider_set_range(s_size_slider, 1, 64);
     lv_slider_set_value(s_size_slider, s_brush_size, LV_ANIM_OFF);
     lv_obj_add_event_cb(s_size_slider, size_changed, LV_EVENT_VALUE_CHANGED, NULL);

@@ -5,12 +5,30 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.4 implements the full suite described below. It builds with
+Version 2.0.5 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.5** — Adds the built-in camera: a live preview from the Tab5's
+  MIPI-CSI SC202CS/SC2356 sensor, 1280×720 JPEG capture to
+  `/sdcard/Photos`, and an in-app photo viewer with Previous/Next/Close that
+  lists the newest photos first. The Camera app's **Photos** button now opens
+  that viewer instead of Media. Fixes the preview/photo 180° rotation,
+  switches the saved photos to the same RGB888 JPEG path as Drawing (the
+  RGB565 path produced a strong colour cast), and clears the SC202CS
+  black-level target on ESP32-P4 revisions below 3.0. Adds **Date & time**
+  settings with RX8130 RTC restore, manual date/time entry, NTP sync and a
+  stored UTC offset. Adds a top-bar battery icon and percentage with
+  charging status from the INA226 and enables battery charging through the
+  board's power expander. The Share server now requires HTTP Basic Auth
+  (username `tab5` plus a random 8-character password generated at each
+  start) and shows a global upload-success toast. The on-screen keyboard is
+  now a standard QWERTY layout with a larger 32 px key font. Enlarges the
+  top bar/sidebar icons and touch targets, the media/settings/drawing
+  sliders, and the calculator keypad. Fixes the drawing canvas invalidation
+  and the TF-card folder navigation bug. Adds a two-tone alarm beep pattern.
 - **2.0.4** — Larger UI fonts throughout the suite (captions, body text,
   buttons, titles, headings, and the on-screen keyboard). Adds an on-device
   **Wi-Fi networks** screen that scans, accepts the password on the Tab5,
@@ -38,7 +56,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.4 or later.
+  because of the display-buffer boot crash; use 2.0.5 or later.
 
 ## Applications
 
@@ -47,21 +65,32 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 | **Files** | Browse the TF card and a USB mass-storage drive, switch volumes, create folders, rename, delete, and open text files in the editor. |
 | **Editor** | Plain-text/code editor with an on-screen keyboard, New/Open/Save/Save As, dirty tracking, 256 KB file limit, and UTF-8 display (including the built-in CJK fonts). |
 | **Drawing** | 800×450 canvas with three layers, brush, eraser, rectangular selection, line/rectangle/ellipse shapes, raster text, selection flip/rotate/scale/delete, undo/redo, and JPEG export to the TF card. |
-| **Media** | MP3/WAV playback through the ES8388 speaker path with play/pause/stop and volume, plus a JPEG image viewer. |
+| **Media** | MP3/WAV playback through the ES8388 speaker path with play/pause/stop and volume, plus JPEG image browsing; camera photos are viewed in the Camera app's Photos viewer. |
+| **Camera** | Live preview from the built-in MIPI-CSI camera, 1280×720 JPEG capture to `/sdcard/Photos`, and a built-in photo viewer with Previous/Next/Close. |
 | **Remote** | SSH password authentication with command execution and live console output, and SFTP upload/download. Connection host, user, and port are remembered. |
 | **Print** | Network IPP printing and IPP-over-USB printing. Supports PDF and JPEG documents directly, and converts `.txt` files and the built-in test page to PDF. |
-| **Share** | Starts an HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. |
+| **Share** | Starts an authenticated HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. Sign in with the username and random password shown in the app. |
 | **Calculator** | Recursive-descent expression evaluator with the usual arithmetic, parentheses, and power operations. |
 | **Alarm** | Four persistent daily alarms, audible ringing through the speaker, and a 5-minute auto-stop safety limit. |
-| **Settings** | Wi-Fi setup, dark/light themes, four accent colors, brightness, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
+| **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
 
 Shell features:
 
 - Wi-Fi provisioning over a temporary SoftAP using the Espressif ESP SoftAP
-  Provisioning app, plus NTP time sync.
+  Provisioning app.
 - HTTPS OTA application updates with A/B slots and bootloader rollback.
-- TF-card and USB-drive status icons, shared clock, alarm check, and per-app
-  shortcut sidebar.
+- TF-card, USB-drive, Wi-Fi and battery status icons, shared clock, alarm
+  check, and per-app shortcut sidebar.
+- Built-in camera preview, JPEG capture to the TF card, and an in-app photo
+  viewer with previous/next navigation.
+- RX8130 battery-backed clock with RTC restore at boot, NTP sync, and a
+  stored UTC-offset timezone.
+- Battery icon and percentage with charging status from the INA226; battery
+  charging is enabled through the board's power expander.
+- Share server HTTP Basic Auth with a random password generated at each
+  start.
+- QWERTY on-screen keyboard with a larger key font, uppercase and symbols
+  pages, and cursor keys.
 - Theme, accent, language, brightness, sidebar visibility, and shortcut
   selection persist in NVS.
 
@@ -94,7 +123,9 @@ Shell features:
   passive scan in 2.0.4 lowers peak current, but an adequate supply is still
   required; reducing display brightness also helps.
 - A FAT32 TF card; long filenames and UTF-8 names are supported by the
-  firmware.
+  firmware. The Camera app's photo capture and photo viewer use this card.
+- The built-in SC202CS (also sold as SC2356) 2 MP MIPI-CSI camera is used by
+  the Camera app; no extra camera hardware is required.
 - A USB-C data cable for flashing.
 - Optional hardware for the printer and remote features:
   - A network printer that accepts IPP jobs with `application/pdf` or
@@ -130,12 +161,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.4.bin`](dist/m5tab5os-v2.0.4.bin). It is flashed at
+[`dist/m5tab5os-v2.0.5.bin`](dist/m5tab5os-v2.0.5.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.4.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.5.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -145,15 +176,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.4-app.bin`](dist/m5tab5os-v2.0.4-app.bin). This is the
+[`dist/m5tab5os-v2.0.5-app.bin`](dist/m5tab5os-v2.0.5-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.4 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.5 files are:
 
 ```text
-6706a4006e6605d2a617cd58d7450c1037035c245683f8feb7be2dde041ef410  m5tab5os-v2.0.4.bin
-f7da97394f882114b5ab56c3ce1d1ea44771db3640cc70bba238056ab0879563  m5tab5os-v2.0.4-app.bin
+9a78bc281761f329a740b6a473fb95cbdba0cbe9ee24cde98e492ddd3a12ed83  m5tab5os-v2.0.5.bin
+f40b01c1ce8398e7c9eefb8441220e9482623e56bdbe7b82dbca34db3887734e  m5tab5os-v2.0.5-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -164,17 +195,22 @@ Run `idf.py menuconfig` and open **M5Tab5 OS**.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `APP_DISPLAY_ROTATION` | 90° | Landscape orientation. Pick 270° if the desktop is upside down. |
+| `APP_DISPLAY_ROTATION` | 90° | Landscape orientation. Pick 270° if the desktop is upside down; the camera image rotates with the UI. |
 | `APP_OTA_URL` | empty | HTTPS URL of the firmware `.bin`. Empty disables OTA in the UI. |
 | `APP_PROV_POP` | `tab5-setup` | Proof-of-possession string for the provisioning app (1–64 characters). |
 | `APP_NTP_SERVER` | `pool.ntp.org` | NTP server used after Wi-Fi connects. |
-| `APP_TIMEZONE` | `UTC0` | POSIX timezone for the clock, for example `MYT-8` for Malaysia or `CET-1CEST,M3.5.0,M10.5.0/3` for central Europe. |
+| `APP_TIMEZONE` | `UTC0` | Initial POSIX timezone for the clock, for example `MYT-8` for Malaysia or `CET-1CEST,M3.5.0,M10.5.0/3` for central Europe. A UTC offset set in Settings overrides it. |
+
+The time zone, current date/time, NTP sync and manual date/time entry are
+also available on the device under **Settings → Date & time**; the stored UTC
+offset is used from then on and persists in NVS.
 
 `sdkconfig.defaults` contains the board-specific settings: 16 MB flash, 200 MHz
 PSRAM, the ESP32-P4 revision range, SDIO pins for the C6, ESP-Hosted options,
-FAT long-filename/UTF-8 support, USB host DMA memory in PSRAM, the CJK and
-Unscii LVGL fonts, and the managed-component configuration. `sdkconfig` is
-generated locally and is not committed.
+FAT long-filename/UTF-8 support, USB host DMA memory in PSRAM, the SC202CS
+camera and ISP pipeline controller, the CJK and Unscii LVGL fonts, and the
+managed-component configuration. `sdkconfig` is generated locally and is not
+committed.
 
 ## Wi-Fi setup
 
@@ -254,8 +290,10 @@ chained to a CA in the ESP-IDF bundle.
   directory.
 - Files are limited to 256 KB and must be text. Binary files and larger files
   are rejected.
-- The editor displays UTF-8 (using the built-in CJK fonts when needed), but the
-  on-screen keyboard is an English/layout keyboard.
+- The editor displays UTF-8 (using the built-in CJK fonts when needed). The
+  on-screen keyboard is QWERTY with uppercase/lowercase, a 1# symbols page,
+  cursor keys and a larger 32 px key font; it is Latin even when the UI is in
+  Chinese.
 - Switching away from the editor with the shell's Home/sidebar controls can
   discard unsaved changes; there is no global close guard outside the
   editor's own New/Open prompts.
@@ -283,11 +321,37 @@ chained to a CA in the ESP-IDF bundle.
   path. There is no seek bar, playlist, video, FLAC/AAC/OGG, or web radio.
 - MP3 files are loaded into PSRAM for decoding; the limit is 16 MB. WAV files
   are streamed.
-- Images: JPEG and JPEG-in-`.jpeg` only. The viewer scales the image to fit.
-  PNG, BMP, GIF, and animated images are not supported.
+- Images: JPEG and JPEG-in-`.jpeg` only. Media's viewer scales the image to
+  fit. PNG, BMP, GIF, and animated images are not supported.
 - The media list is a filtered directory browser: folders plus `.mp3`, `.wav`,
   `.jpg`, and `.jpeg` files.
 - Leaving the Media app stops playback.
+- Camera photos are viewed in the Camera app's own Photos viewer; Media's JPEG
+  viewer remains available for images browsed in Media.
+
+### Camera
+
+- Live preview from the built-in MIPI-CSI camera (SC202CS, also sold as
+  SC2356), scaled to 960×540. The sensor is read through esp_video; the ISP
+  converts its RAW8 output to RGB565 and the PPA handles the scaling.
+- **Take photo** saves a 1280×720 JPEG to `/sdcard/Photos/` using the hardware
+  JPEG encoder. The filename is `IMG_YYYYMMDD_HHMMSS.jpg`. A TF card is
+  required.
+- **Photos** opens the built-in viewer for JPEGs in `/sdcard/Photos`, newest
+  first. The header has Previous, the filename, a count, Next, and Close;
+  Previous/Next wrap around. The live preview pauses while the viewer is open.
+  The Photos button no longer goes through Media.
+- The image is upright for the default 90° landscape display rotation; the
+  270° display option rotates the camera image by 180° as well. Saved photos
+  use the RGB888 JPEG path that Drawing also uses.
+- On ESP32-P4 revisions below 3.0 the SC202CS black-level target is cleared at
+  startup to remove the colour cast; the ISP pipeline controller handles
+  exposure and white balance.
+- The camera is a 2 MP fixed-focus module. Low-light captures are noisy; use
+  bright light and hold the Tab5 roughly 0.5–1 m away for the sharpest result.
+  There is no flash, autofocus, zoom, video recording, or RAW capture.
+- The camera shares the MIPI DPHY LDO with the display, so its initialization
+  does not acquire the LDO again.
 
 ### Remote (SSH/SFTP)
 
@@ -324,12 +388,15 @@ chained to a CA in the ESP-IDF bundle.
 ### Share
 
 - The server listens on port 80 and serves the TF card root. The app shows the
-  address to open. A browser on the same Wi-Fi network can browse, download,
-  upload, create folders, and delete files.
-- There is **no authentication and no TLS**. Anyone on the same network who
-  can reach the address can modify the TF card. The server remains active
-  after leaving the Share app until **Stop sharing** is pressed or the Tab5
-  reboots.
+  address and the sign-in credentials. The browser prompts for the username
+  `tab5` and a random 8-character password generated each time sharing starts;
+  both are shown in the Share app.
+- There is **no TLS**. The credentials and file data are sent in clear text
+  over the local network; use the server only on a trusted network.
+- The server remains active after leaving the Share app until **Stop sharing**
+  is pressed or the Tab5 reboots.
+- A successful upload shows a global "File uploaded successfully" toast on the
+  Tab5.
 - Uploads are written directly to the TF card; there is no per-file size limit
   in the browser UI beyond the capacity of the card.
 
@@ -337,14 +404,19 @@ chained to a CA in the ESP-IDF bundle.
 
 - Four daily alarms are stored in NVS.
 - An alarm rings audibly through the speaker, using the media volume setting.
-- **Test sound** plays a two-second tone.
+- **Test sound** and the alarm use a short two-tone beep pattern.
 - Ringing stops with **Stop** or after five minutes.
 - Snooze and a separate alarm volume are not implemented.
 
 ### Settings and themes
 
+- Date & time: current date/time, UTC-offset timezone, NTP sync, and manual
+  date/time entry. The RX8130 RTC restores the clock at boot and is written
+  after NTP or manual changes.
 - Dark and light themes, four accent colors, English and Simplified Chinese,
   brightness, sidebar visibility, and per-app sidebar shortcuts.
+- The top bar shows the battery percentage and charging state from the
+  INA226; battery charging is enabled at startup.
 - The sidebar and theme changes rebuild the application shell; an app's
   unsaved state can be lost during that rebuild.
 
@@ -360,8 +432,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.4.bin
-│   ├── m5tab5os-v2.0.4-app.bin
+│   ├── m5tab5os-v2.0.5.bin
+│   ├── m5tab5os-v2.0.5-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -372,16 +444,21 @@ chained to a CA in the ESP-IDF bundle.
     ├── app_editor.c            # text editor
     ├── app_draw.c              # drawing app
     ├── app_media.c             # audio/image browser
+    ├── app_camera.c            # camera preview/capture and Photos viewer
+    ├── camera_service.c        # MIPI-CSI capture, PPA, JPEG save
+    ├── photo_viewer.c          # in-app photo viewer overlay
     ├── app_remote.c            # SSH/SFTP UI
     ├── app_print.c             # print UI
     ├── app_share.c             # sharing UI
     ├── app_calc.c              # calculator
     ├── app_alarm.c             # alarm UI
     ├── alarm_service.c         # daily alarm timer and ringing modal
+    ├── power_service.c         # INA226 battery monitor and charging enable
+    ├── time_service.c          # RX8130 RTC, timezone and NTP persistence
     ├── app_settings.c / app_settings_ui.c
     ├── theme.c / i18n.c / ui_kit.c / ui_prompt.c
     ├── storage.c               # TF card and USB MSC
-    ├── share_service.c         # HTTP file server
+    ├── share_service.c         # authenticated HTTP file server
     ├── ssh_client.c            # SSH/SFTP worker
     ├── audio_player.c          # MP3/WAV/tone playback
     ├── usb_printer.c           # IPP-over-USB transport
@@ -417,13 +494,26 @@ Key implementation notes:
   use the ESP-IDF USB Host library.
 - The drawing canvas, PDF generator, and MP3 decoder use PSRAM where large
   buffers are needed.
+- The Camera app uses `esp_video` (MIPI-CSI + ISP), `esp_cam_sensor`
+  (SC202CS/SC2356) and `esp_driver_ppa`. The display already owns the shared
+  MIPI DPHY LDO, so the camera initialization skips LDO acquisition. On
+  ESP32-P4 revisions below 3.0 the SC202CS black-level target is cleared and
+  saved photos are converted to BGR888 before JPEG encoding, avoiding the
+  colour cast seen with the RGB565 path. The photo viewer uses the hardware
+  JPEG decoder.
+- The clock uses the RX8130 RTC; the battery monitor uses the INA226. Battery
+  charging is enabled through the board's power expander. The timezone offset
+  persists in NVS.
+- The Share server uses HTTP Basic Auth; the random password is generated each
+  time sharing starts.
+- The on-screen QWERTY keyboard maps live in `ui_kit.c`.
 - SSH uses the BSD-3-Clause `skuodi/libssh2_esp` component. No Tab5OS source
   code is used; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Verification
 
-The application builds successfully with ESP-IDF 5.5.7 and produces a 2.3 MB
-application image (`0x239f10` bytes), leaving 68% free in each 7 MB OTA slot.
+The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
+application image (`0x274760` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -451,6 +541,20 @@ reported that touch response became intermittent when the unit was hot; the
 ST7123 controller initialized normally at every boot, so this is treated as
 a thermal/hardware issue and was not changed in 2.0.4.
 
+The 2.0.5 image adds the camera, the in-app photo viewer, Date & time, battery
+monitoring, the authenticated Share server, and the QWERTY keyboard. On the
+bring-up unit the SC202CS camera produced a live preview and saved 1280×720
+JPEGs to the TF card. The first preview was inverted and the first JPEGs had
+a strong colour cast; the rotation, RGB888 conversion, and SC202CS black-level
+changes corrected both. The in-app photo viewer was added and approved for
+release. The RX8130 restored the clock at boot, NTP sync updated the system
+clock and RTC, and the INA226 reported battery voltage/current and charging
+while the USB supply was connected. The operator confirmed that the Share
+username/password authentication worked, the SSH console returned
+`uname -a`, SFTP download succeeded, and the QWERTY keyboard layout was
+accepted. Low-light camera images remain grainy; that is a limitation of the
+2 MP fixed-focus module.
+
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
 builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
@@ -467,10 +571,13 @@ password prompt, WPA2 join, IP assignment and rescans were exercised on
 hardware in 2.0.4; the phone-provisioning handshake was not.
 
 Phone provisioning through the SoftAP app, network printing, USB IPP
-printing, USB mass storage, audio playback, the HTTP share server, SSH/SFTP,
-OTA, and interactive editor/drawing/media/print workflows have **not** been
-exercised on hardware. Treat those paths as requiring their own bring-up
-checks.
+printing, USB mass storage, audio playback, OTA, and the interactive
+editor/drawing/media/print workflows have **not** been exercised on hardware.
+The Share browser's upload/delete paths and upload toast, the alarm sound,
+the calculator, the larger sliders, the manual Date & time prompts and
+timezone controls, and the battery indicator rendering were implemented and
+compiled but were not all separately confirmed. Treat those paths as
+requiring their own bring-up checks.
 
 ## Third-party notices and licensing
 

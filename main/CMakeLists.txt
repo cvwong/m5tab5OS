@@ -4,6 +4,7 @@ idf_component_register(
         "app_main.c"
         "app_alarm.c"
         "app_calc.c"
+        "app_camera.c"
         "app_draw.c"
         "app_editor.c"
         "app_files.c"
@@ -17,14 +18,18 @@ idf_component_register(
         "app_settings.c"
         "app_settings_ui.c"
         "app_shell.c"
+        "camera_service.c"
         "hosted_init.c"
         "i18n.c"
         "ota_manager.c"
+        "photo_viewer.c"
+        "power_service.c"
         "print_service.c"
         "share_service.c"
         "ssh_client.c"
         "storage.c"
         "theme.c"
+        "time_service.c"
         "usb_printer.c"
         "ui_kit.c"
         "ui_prompt.c"
@@ -39,7 +44,9 @@ idf_component_register(
         esp_http_server
         esp_http_client
         esp_driver_jpeg
+        esp_driver_ppa
         esp_https_ota
+        esp_mm
         esp_netif
         esp_timer
         esp_wifi
@@ -47,6 +54,7 @@ idf_component_register(
         m5stack_tab5
         nvs_flash
         json
+        espressif__esp_video
 )
 
 # esp_hosted 2.12.12 calls esp_hosted_init() from a startup constructor. On

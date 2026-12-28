@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "i18n.h"
 #include "share_service.h"
 #include "storage.h"
 #include "theme.h"
@@ -12,6 +13,9 @@ static lv_obj_t *s_status;
 static lv_obj_t *s_url;
 static lv_obj_t *s_toggle;
 static lv_obj_t *s_error;
+static lv_obj_t *s_credentials;
+static lv_obj_t *s_username;
+static lv_obj_t *s_password;
 
 static void update_view(void)
 {
@@ -40,9 +44,24 @@ static void update_view(void)
         }
         lv_obj_set_style_text_color(
             s_url, lv_color_hex(connected ? theme->accent : theme->warning), LV_PART_MAIN);
+
+        if (s_credentials != NULL) {
+            char username[64];
+            char password[64];
+            snprintf(username, sizeof(username), "%s: %s", i18n(STR_SHARE_USERNAME),
+                     share_service_username());
+            snprintf(password, sizeof(password), "%s: %s", i18n(STR_SHARE_PASSWORD),
+                     share_service_password());
+            ui_label_set_text(s_username, username);
+            ui_label_set_text(s_password, password);
+            lv_obj_set_hidden(s_credentials, false);
+        }
     } else {
         ui_label_set_i18n(s_url, connected ? STR_SHARE_NOT_STARTED : STR_SHARE_NEED_WIFI);
         lv_obj_set_style_text_color(s_url, lv_color_hex(theme->muted), LV_PART_MAIN);
+        if (s_credentials != NULL) {
+            lv_obj_set_hidden(s_credentials, true);
+        }
     }
 }
 
@@ -76,6 +95,9 @@ lv_obj_t *app_share_create(lv_obj_t *parent)
     s_url = NULL;
     s_toggle = NULL;
     s_error = NULL;
+    s_credentials = NULL;
+    s_username = NULL;
+    s_password = NULL;
 
     lv_obj_t *root = lv_obj_create(parent);
     ui_apply_screen(root);
@@ -117,6 +139,25 @@ lv_obj_t *app_share_create(lv_obj_t *parent)
     s_url = ui_label(card, "", 28, theme->muted);
     lv_obj_set_width(s_url, LV_PCT(100));
     lv_label_set_long_mode(s_url, LV_LABEL_LONG_WRAP);
+
+    s_credentials = lv_obj_create(card);
+    lv_obj_remove_style_all(s_credentials);
+    lv_obj_set_width(s_credentials, LV_PCT(100));
+    lv_obj_set_height(s_credentials, LV_SIZE_CONTENT);
+    lv_obj_set_scrollable(s_credentials, false);
+    lv_obj_set_flex_flow(s_credentials, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_credentials, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_credentials, 14, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_credentials, lv_color_hex(theme->panel_alt), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_credentials, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_credentials, lv_color_hex(theme->border), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_credentials, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_credentials, 10, LV_PART_MAIN);
+
+    ui_label_i18n(s_credentials, STR_SHARE_SIGN_IN, 16, theme->muted);
+    s_username = ui_label(s_credentials, "", 20, theme->text);
+    s_password = ui_label(s_credentials, "", 28, theme->accent);
+    ui_label_i18n(s_credentials, STR_SHARE_PASSWORD_RANDOM, 14, theme->muted);
 
     s_error = ui_label_i18n(card, STR_SHARE_FAILED, 14, theme->danger);
     lv_obj_set_hidden(s_error, true);

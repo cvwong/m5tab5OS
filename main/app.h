@@ -28,3 +28,4 @@ typedef struct app_descriptor {
 #define APP_ID_CALC "calc"
 #define APP_ID_ALARM "alarm"
 #define APP_ID_SETTINGS "settings"
+#define APP_ID_CAMERA "camera"

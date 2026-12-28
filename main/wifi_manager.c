@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
 
 #include "esp_event.h"
 #include "esp_hosted.h"
@@ -34,6 +35,7 @@ static bool s_provisioning;
 static bool s_prov_initialized;
 static bool s_has_credentials;
 static bool s_sntp_started;
+static volatile uint32_t s_ntp_sync_count;
 static bool s_ui_connect;
 static wifi_manager_scan_state_t s_scan_state = WIFI_MANAGER_SCAN_IDLE;
 static wifi_ap_record_t s_scan_results[WIFI_MANAGER_MAX_SCAN_RESULTS];
@@ -196,6 +198,12 @@ static void schedule_reconnect(uint32_t delay_ms)
     }
 }
 
+static void sntp_sync_cb(struct timeval *tv)
+{
+    (void)tv;
+    s_ntp_sync_count++;
+}
+
 static void start_sntp(void)
 {
     if (s_sntp_started) {
@@ -203,6 +211,7 @@ static void start_sntp(void)
     }
 
     esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(CONFIG_APP_NTP_SERVER);
+    config.sync_cb = sntp_sync_cb;
     esp_err_t err = esp_netif_sntp_init(&config);
     if (err == ESP_OK || err == ESP_ERR_INVALID_STATE) {
         s_sntp_started = true;
@@ -505,6 +514,23 @@ esp_err_t wifi_manager_stop_setup(void)
     ESP_LOGI(TAG, "Stopping SoftAP provisioning");
     network_prov_mgr_stop_provisioning();
     return ESP_OK;
+}
+
+esp_err_t wifi_manager_sync_time(void)
+{
+    if (!wifi_manager_is_connected()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!s_sntp_started) {
+        start_sntp();
+        return s_sntp_started ? ESP_OK : ESP_FAIL;
+    }
+    return esp_netif_sntp_start();
+}
+
+uint32_t wifi_manager_ntp_sync_count(void)
+{
+    return s_ntp_sync_count;
 }
 
 esp_err_t wifi_manager_scan_start(void)

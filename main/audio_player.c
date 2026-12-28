@@ -29,6 +29,7 @@
 typedef enum {
     AUDIO_CMD_PLAY_FILE = 0,
     AUDIO_CMD_PLAY_TONE,
+    AUDIO_CMD_PLAY_ALARM,
     AUDIO_CMD_STOP,
     AUDIO_CMD_PAUSE,
     AUDIO_CMD_RESUME,
@@ -154,6 +155,7 @@ static playback_result_t poll_commands(audio_command_t *next, bool *paused, bool
         switch (command.type) {
         case AUDIO_CMD_PLAY_FILE:
         case AUDIO_CMD_PLAY_TONE:
+        case AUDIO_CMD_PLAY_ALARM:
             *next = command;
             return PLAYBACK_SWITCHED;
         case AUDIO_CMD_STOP:
@@ -528,6 +530,119 @@ done:
     return result;
 }
 
+typedef struct {
+    uint16_t hz;
+    uint16_t ms;
+} alarm_segment_t;
+
+/* Two-tone beeps with short gaps, followed by a pause, repeated. */
+static const alarm_segment_t s_alarm_pattern[] = {
+    {880, 90},  {0, 60},
+    {1175, 90}, {0, 60},
+    {880, 90},  {0, 60},
+    {1175, 90}, {0, 60},
+    {880, 90},  {0, 60},
+    {1175, 90}, {0, 60},
+    {880, 90},  {0, 60},
+    {1175, 90}, {0, 60},
+    {0, 900},
+};
+
+static playback_result_t play_alarm(const audio_command_t *command, audio_command_t *next)
+{
+    if (!codec_open(AUDIO_TONE_RATE, 1)) {
+        return PLAYBACK_ERROR;
+    }
+    s_duration_ms = command->tone_duration_ms;
+
+    enum { ALARM_SAMPLES = 512 };
+    int16_t buffer[ALARM_SAMPLES];
+    bool paused = false;
+    playback_result_t result = PLAYBACK_DONE;
+    uint32_t elapsed_ms = 0;
+    size_t segment = 0;
+    uint32_t segment_length = 0;
+    uint32_t segment_remaining = 0;
+    uint32_t segment_position = 0;
+    float phase = 0.0f;
+    float step = 0.0f;
+    bool silent = true;
+    uint32_t fade = 0;
+    const size_t pattern_count = sizeof(s_alarm_pattern) / sizeof(s_alarm_pattern[0]);
+
+    for (;;) {
+        playback_result_t polled = poll_commands(next, &paused, false);
+        if (polled == PLAYBACK_SWITCHED || polled == PLAYBACK_STOPPED) {
+            result = polled;
+            break;
+        }
+        while (paused) {
+            polled = poll_commands(next, &paused, true);
+            if (polled == PLAYBACK_SWITCHED || polled == PLAYBACK_STOPPED) {
+                result = polled;
+                goto done;
+            }
+        }
+        for (size_t i = 0; i < ALARM_SAMPLES; ++i) {
+            if (segment_remaining == 0) {
+                const alarm_segment_t *seg = &s_alarm_pattern[segment];
+                segment = (segment + 1) % pattern_count;
+                segment_length = ((uint32_t)seg->ms * AUDIO_TONE_RATE + 500u) / 1000u;
+                segment_remaining = segment_length;
+                segment_position = 0;
+                silent = seg->hz == 0;
+                step = silent ? 0.0f
+                              : 2.0f * 3.14159265358979323846f * (float)seg->hz /
+                                    (float)AUDIO_TONE_RATE;
+                phase = 0.0f;
+                fade = segment_length / 4;
+                uint32_t max_fade = AUDIO_TONE_RATE / 125u; /* 8 ms */
+                if (fade > max_fade) {
+                    fade = max_fade;
+                }
+            }
+            float sample = 0.0f;
+            if (!silent) {
+                float amplitude = 1.0f;
+                if (fade > 0) {
+                    if (segment_position < fade) {
+                        amplitude = (float)segment_position / (float)fade;
+                    } else if (segment_remaining <= fade) {
+                        amplitude = (float)segment_remaining / (float)fade;
+                    }
+                }
+                sample = sinf(phase) * 5000.0f * amplitude;
+                phase += step;
+                if (phase >= 2.0f * 3.14159265358979323846f) {
+                    phase -= 2.0f * 3.14159265358979323846f;
+                }
+            }
+            buffer[i] = (int16_t)sample;
+            segment_position++;
+            segment_remaining--;
+        }
+        if (!codec_write(buffer, sizeof(buffer))) {
+            result = PLAYBACK_ERROR;
+            break;
+        }
+        elapsed_ms += (uint32_t)((ALARM_SAMPLES * 1000u) / AUDIO_TONE_RATE);
+        s_position_ms = elapsed_ms;
+        if (command->tone_duration_ms > 0 && elapsed_ms >= command->tone_duration_ms) {
+            break;
+        }
+    }
+    if (result == PLAYBACK_DONE) {
+        playback_result_t polled = poll_commands(next, &paused, false);
+        if (polled == PLAYBACK_SWITCHED || polled == PLAYBACK_STOPPED) {
+            result = polled;
+        }
+    }
+
+done:
+    codec_close();
+    return result;
+}
+
 static void audio_task(void *arg)
 {
     (void)arg;
@@ -540,7 +655,8 @@ static void audio_task(void *arg)
             s_state = AUDIO_STATE_IDLE;
             continue;
         }
-        if (command.type != AUDIO_CMD_PLAY_FILE && command.type != AUDIO_CMD_PLAY_TONE) {
+        if (command.type != AUDIO_CMD_PLAY_FILE && command.type != AUDIO_CMD_PLAY_TONE &&
+            command.type != AUDIO_CMD_PLAY_ALARM) {
             continue;
         }
 
@@ -555,6 +671,8 @@ static void audio_task(void *arg)
             const char *extension = strrchr(current.path, '.');
             if (current.type == AUDIO_CMD_PLAY_TONE) {
                 result = play_tone(&current, &next);
+            } else if (current.type == AUDIO_CMD_PLAY_ALARM) {
+                result = play_alarm(&current, &next);
             } else if (extension != NULL && strcasecmp(extension, ".wav") == 0) {
                 result = play_wav(current.path, &next);
             } else {
@@ -633,6 +751,15 @@ bool audio_player_play_tone(uint32_t frequency_hz, uint32_t duration_ms, bool lo
         .tone_hz = frequency_hz,
         .tone_duration_ms = duration_ms,
         .tone_loop = loop,
+    };
+    return submit_command(&command);
+}
+
+bool audio_player_play_alarm(uint32_t duration_ms)
+{
+    audio_command_t command = {
+        .type = AUDIO_CMD_PLAY_ALARM,
+        .tone_duration_ms = duration_ms,
     };
     return submit_command(&command);
 }

@@ -202,6 +202,8 @@ static void format_size(uint32_t size, char *out, size_t out_size)
 static void open_action_modal(size_t index);
 static void open_input_modal(i18n_str_t title, const char *initial, bool new_folder);
 static void open_delete_modal(void);
+static void refresh_directory(void);
+static void deferred_refresh(void *arg);
 
 static void row_clicked(lv_event_t *event)
 {
@@ -218,10 +220,11 @@ static void row_clicked(lv_event_t *event)
     if (entry->is_dir) {
         snprintf(s_cwd, sizeof(s_cwd), "%s", path);
         s_page = 0;
-        scan_directory();
+        s_entry_count = 0;
         if (s_path_label != NULL) {
             update_path_label();
         }
+        lv_async_call(deferred_refresh, NULL);
     } else {
         open_action_modal(index);
     }
@@ -355,6 +358,12 @@ static void refresh_directory(void)
 {
     scan_directory();
     rebuild_list();
+}
+
+static void deferred_refresh(void *arg)
+{
+    (void)arg;
+    refresh_directory();
 }
 
 static void navigate_up(void)

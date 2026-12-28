@@ -4,6 +4,7 @@
 
 #include "app_alarm.h"
 #include "app_calc.h"
+#include "app_camera.h"
 #include "app_draw.h"
 #include "app_editor.h"
 #include "app_files.h"
@@ -125,6 +126,16 @@ static const app_descriptor_t s_apps[] = {
         .default_shortcut = true,
         .create = app_settings_ui_create,
         .tick = app_settings_ui_tick,
+    },
+    {
+        .id = APP_ID_CAMERA,
+        .title = STR_APP_CAMERA,
+        .icon = LV_SYMBOL_VIDEO,
+        .color = 0xec4899,
+        .show_in_home = true,
+        .default_shortcut = true,
+        .create = app_camera_create,
+        .close = app_camera_close,
     },
 };
 

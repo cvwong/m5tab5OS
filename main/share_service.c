@@ -11,20 +11,37 @@
 #include "cJSON.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mbedtls/base64.h"
 #include "storage.h"
 #include "wifi_manager.h"
 
 #define SHARE_PATH_MAX 512
 #define SHARE_QUERY_MAX 1024
+#define SHARE_USERNAME "tab5"
+#define SHARE_PASSWORD_LEN 8
+#define SHARE_AUTH_MAX 64
 
 static const char *TAG = "share_service";
 static httpd_handle_t s_server;
+
+static const char s_password_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+static char s_password[SHARE_PASSWORD_LEN + 1];
+static char s_auth_b64[SHARE_AUTH_MAX];
+
+static portMUX_TYPE s_event_lock = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_upload_seq;
+static uint32_t s_upload_seen;
+static char s_upload_name[SHARE_SERVICE_UPLOAD_NAME_MAX];
 
 static const char INDEX_HTML[] = R"HTML(<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Tab5 file sharing</title>
 <style>
 :root { color-scheme: dark; --bg:#0b0f14; --panel:#151b23; --panel2:#1c2530; --border:#293442; --text:#f2f5f8; --muted:#8b97a8; --accent:#2f8cff; --danger:#ff5a5f; }
@@ -55,7 +72,7 @@ input[type=file]{color:var(--muted);max-width:300px}
 <body>
 <header>
 <h1>Tab5 file sharing</h1>
-<div class="muted">Serving the Tab5 TF card on your local network. Anyone who can open this page can modify these files.</div>
+<div class="muted">Serving the Tab5 TF card on your local network. Sign in with the username and password shown on the Tab5; anyone with those credentials can modify these files.</div>
 </header>
 <main>
 <div class="toolbar">
@@ -130,6 +147,84 @@ load();
 </body>
 </html>
 )HTML";
+
+static bool authorized(httpd_req_t *request)
+{
+    if (s_auth_b64[0] == '\0') {
+        return false;
+    }
+    char header[SHARE_AUTH_MAX + 16];
+    size_t length = httpd_req_get_hdr_value_len(request, "Authorization");
+    if (length == 0 || length >= sizeof(header)) {
+        return false;
+    }
+    if (httpd_req_get_hdr_value_str(request, "Authorization", header, sizeof(header)) != ESP_OK) {
+        return false;
+    }
+    return strncmp(header, "Basic ", 6) == 0 && strcmp(header + 6, s_auth_b64) == 0;
+}
+
+static esp_err_t send_unauthorized(httpd_req_t *request)
+{
+    httpd_resp_set_status(request, "401 Unauthorized");
+    httpd_resp_set_type(request, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(request, "WWW-Authenticate", "Basic realm=\"Tab5 file sharing\"");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, "Authentication required");
+}
+
+static void generate_password(void)
+{
+    for (size_t i = 0; i < SHARE_PASSWORD_LEN; ++i) {
+        s_password[i] = s_password_alphabet[esp_random() % (sizeof(s_password_alphabet) - 1)];
+    }
+    s_password[SHARE_PASSWORD_LEN] = '\0';
+
+    char plain[32];
+    int plain_length = snprintf(plain, sizeof(plain), "%s:%s", SHARE_USERNAME, s_password);
+    size_t encoded_length = 0;
+    if (plain_length > 0 &&
+        mbedtls_base64_encode((unsigned char *)s_auth_b64, sizeof(s_auth_b64) - 1,
+                              &encoded_length, (const unsigned char *)plain,
+                              (size_t)plain_length) == 0 &&
+        encoded_length < sizeof(s_auth_b64)) {
+        s_auth_b64[encoded_length] = '\0';
+    } else {
+        s_auth_b64[0] = '\0';
+    }
+}
+
+static void clear_credentials(void)
+{
+    s_password[0] = '\0';
+    s_auth_b64[0] = '\0';
+}
+
+static void copy_limited(char *destination, size_t capacity, const char *source)
+{
+    if (destination == NULL || capacity == 0) {
+        return;
+    }
+    size_t length = strlen(source);
+    if (length >= capacity) {
+        length = capacity - 1;
+    }
+    memcpy(destination, source, length);
+    destination[length] = '\0';
+}
+
+static void record_upload(const char *relative)
+{
+    char name[SHARE_SERVICE_UPLOAD_NAME_MAX];
+    const char *base = strrchr(relative, '/');
+    base = base != NULL ? base + 1 : relative;
+    copy_limited(name, sizeof(name), base);
+
+    taskENTER_CRITICAL(&s_event_lock);
+    memcpy(s_upload_name, name, sizeof(s_upload_name));
+    s_upload_seq++;
+    taskEXIT_CRITICAL(&s_event_lock);
+}
 
 static bool url_decode(const char *source, char *destination, size_t capacity)
 {
@@ -237,6 +332,9 @@ static esp_err_t list_handler(httpd_req_t *request)
 {
     char relative[SHARE_PATH_MAX];
     char full[SHARE_PATH_MAX + 8];
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     if (!query_value(request, "path", relative, sizeof(relative)) ||
         !build_full_path(relative, full, sizeof(full), true)) {
         return send_text_error(request, "400 Bad Request", "Invalid path");
@@ -297,6 +395,9 @@ static esp_err_t download_handler(httpd_req_t *request)
 {
     char relative[SHARE_PATH_MAX];
     char full[SHARE_PATH_MAX + 8];
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     if (!query_value(request, "path", relative, sizeof(relative)) ||
         relative[0] == '\0' || !build_full_path(relative, full, sizeof(full), false)) {
         return send_text_error(request, "400 Bad Request", "Invalid path");
@@ -345,6 +446,9 @@ static esp_err_t upload_handler(httpd_req_t *request)
 {
     char relative[SHARE_PATH_MAX];
     char full[SHARE_PATH_MAX + 8];
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     if (!query_value(request, "path", relative, sizeof(relative)) ||
         relative[0] == '\0' || !build_full_path(relative, full, sizeof(full), false)) {
         return send_text_error(request, "400 Bad Request", "Invalid path");
@@ -382,7 +486,10 @@ static esp_err_t upload_handler(httpd_req_t *request)
         }
         remaining -= (unsigned long long)received;
     }
-    fclose(file);
+    if (fclose(file) != 0) {
+        return send_text_error(request, "500 Internal Server Error", "Could not write file");
+    }
+    record_upload(relative);
     httpd_resp_set_type(request, "text/plain");
     return httpd_resp_sendstr(request, "OK");
 }
@@ -391,6 +498,9 @@ static esp_err_t mkdir_handler(httpd_req_t *request)
 {
     char relative[SHARE_PATH_MAX];
     char full[SHARE_PATH_MAX + 8];
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     if (!query_value(request, "path", relative, sizeof(relative)) ||
         relative[0] == '\0' || !build_full_path(relative, full, sizeof(full), false)) {
         return send_text_error(request, "400 Bad Request", "Invalid path");
@@ -405,6 +515,9 @@ static esp_err_t delete_handler(httpd_req_t *request)
 {
     char relative[SHARE_PATH_MAX];
     char full[SHARE_PATH_MAX + 8];
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     if (!query_value(request, "path", relative, sizeof(relative)) ||
         relative[0] == '\0' || !build_full_path(relative, full, sizeof(full), false)) {
         return send_text_error(request, "400 Bad Request", "Invalid path");
@@ -422,6 +535,9 @@ static esp_err_t delete_handler(httpd_req_t *request)
 
 static esp_err_t index_handler(httpd_req_t *request)
 {
+    if (!authorized(request)) {
+        return send_unauthorized(request);
+    }
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     return httpd_resp_send(request, INDEX_HTML, HTTPD_RESP_USE_STRLEN);
 }
@@ -440,6 +556,43 @@ bool share_service_is_running(void)
     return s_server != NULL;
 }
 
+const char *share_service_username(void)
+{
+    return SHARE_USERNAME;
+}
+
+const char *share_service_password(void)
+{
+    return s_password;
+}
+
+bool share_service_take_upload(char *name, size_t name_size, uint32_t *count)
+{
+    char latest[SHARE_SERVICE_UPLOAD_NAME_MAX];
+    uint32_t pending = 0;
+    bool have = false;
+
+    taskENTER_CRITICAL(&s_event_lock);
+    if (s_upload_seq != s_upload_seen) {
+        pending = s_upload_seq - s_upload_seen;
+        s_upload_seen = s_upload_seq;
+        memcpy(latest, s_upload_name, sizeof(latest));
+        have = true;
+    }
+    taskEXIT_CRITICAL(&s_event_lock);
+
+    if (!have) {
+        return false;
+    }
+    if (name != NULL && name_size > 0) {
+        copy_limited(name, name_size, latest);
+    }
+    if (count != NULL) {
+        *count = pending;
+    }
+    return true;
+}
+
 esp_err_t share_service_start(void)
 {
     if (s_server != NULL) {
@@ -452,6 +605,13 @@ esp_err_t share_service_start(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    generate_password();
+    taskENTER_CRITICAL(&s_event_lock);
+    s_upload_seq = 0;
+    s_upload_seen = 0;
+    s_upload_name[0] = '\0';
+    taskEXIT_CRITICAL(&s_event_lock);
+
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = sizeof(s_routes) / sizeof(s_routes[0]) + 1;
     config.stack_size = 12288;
@@ -459,6 +619,7 @@ esp_err_t share_service_start(void)
     esp_err_t result = httpd_start(&s_server, &config);
     if (result != ESP_OK) {
         s_server = NULL;
+        clear_credentials();
         ESP_LOGE(TAG, "Could not start web server: %s", esp_err_to_name(result));
         return result;
     }
@@ -467,6 +628,7 @@ esp_err_t share_service_start(void)
         if (result != ESP_OK) {
             httpd_stop(s_server);
             s_server = NULL;
+            clear_credentials();
             return result;
         }
     }
@@ -479,6 +641,12 @@ void share_service_stop(void)
     if (s_server != NULL) {
         httpd_stop(s_server);
         s_server = NULL;
+        clear_credentials();
+        taskENTER_CRITICAL(&s_event_lock);
+        s_upload_seq = 0;
+        s_upload_seen = 0;
+        s_upload_name[0] = '\0';
+        taskEXIT_CRITICAL(&s_event_lock);
         ESP_LOGI(TAG, "Browser file sharing stopped");
     }
 }

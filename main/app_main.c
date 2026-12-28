@@ -13,9 +13,11 @@
 #include "i18n.h"
 #include "nvs_flash.h"
 #include "ota_manager.h"
+#include "power_service.h"
 #include "print_service.h"
 #include "storage.h"
 #include "theme.h"
+#include "time_service.h"
 #include "usb_printer.h"
 #include "wifi_manager.h"
 
@@ -61,8 +63,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Starting M5Tab5 OS %s", esp_app_get_description()->version);
 
     init_nvs();
-    setenv("TZ", CONFIG_APP_TIMEZONE, 1);
-    tzset();
+    time_service_init_timezone();
 
     /* Power the C6 early so it can boot while the display is initialized. */
     esp_err_t err = bsp_feature_enable(BSP_FEATURE_WIFI, true);
@@ -83,6 +84,9 @@ void app_main(void)
     bsp_display_rotate(display, LV_DISPLAY_ROTATION_90);
 #endif
     bsp_display_unlock();
+
+    time_service_init();
+    power_service_init();
 
     uint8_t brightness = app_settings_get_brightness(DEFAULT_BRIGHTNESS);
 

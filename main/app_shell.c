@@ -10,15 +10,18 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "i18n.h"
+#include "power_service.h"
+#include "share_service.h"
 #include "storage.h"
 #include "theme.h"
+#include "time_service.h"
 #include "ui_kit.h"
 #include "ui_prompt.h"
 #include "wifi_manager.h"
 #include "wifi_setup_ui.h"
 
-#define TOP_BAR_HEIGHT 48
-#define SIDEBAR_WIDTH 58
+#define TOP_BAR_HEIGHT 64
+#define SIDEBAR_WIDTH 80
 #define MAX_SHORTCUTS 32
 
 static const char *TAG = "app_shell";
@@ -32,6 +35,13 @@ static lv_obj_t *s_clock;
 static lv_obj_t *s_sd_icon;
 static lv_obj_t *s_usb_icon;
 static lv_obj_t *s_wifi_icon;
+static lv_obj_t *s_battery_icon;
+static lv_obj_t *s_battery_label;
+
+static lv_obj_t *s_upload_toast;
+static lv_obj_t *s_upload_toast_label;
+static bool s_upload_toast_visible;
+static uint32_t s_upload_toast_hide_at;
 
 static lv_obj_t *s_wifi_overlay;
 static lv_obj_t *s_wifi_ssid;
@@ -136,6 +146,14 @@ static void home_clicked(lv_event_t *event)
     app_shell_home();
 }
 
+static void set_button_symbol_size(lv_obj_t *button, int size)
+{
+    lv_obj_t *label = ui_button_label(button);
+    if (label != NULL) {
+        lv_obj_set_style_text_font(label, ui_symbol_font(size), LV_PART_MAIN);
+    }
+}
+
 static void create_sidebar_shortcuts(void)
 {
     s_shortcut_count = 0;
@@ -154,8 +172,9 @@ static void create_sidebar_shortcuts(void)
             continue;
         }
         const app_descriptor_t *app = &apps[i];
-        lv_obj_t *button = ui_button_icon(s_sidebar, app->icon, 46, 46, UI_BUTTON_GHOST,
+        lv_obj_t *button = ui_button_icon(s_sidebar, app->icon, 60, 60, UI_BUTTON_GHOST,
                                           sidebar_button_clicked, (void *)app);
+        set_button_symbol_size(button, 32);
         s_shortcut_buttons[s_shortcut_count] = button;
         s_shortcut_apps[s_shortcut_count] = app;
         s_shortcut_count++;
@@ -177,17 +196,19 @@ static void create_top_bar(void)
     lv_obj_set_style_border_side(s_top_bar, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_scrollable(s_top_bar, false);
 
-    lv_obj_t *home = ui_button_icon(s_top_bar, LV_SYMBOL_HOME, 36, 36, UI_BUTTON_GHOST,
+    lv_obj_t *home = ui_button_icon(s_top_bar, LV_SYMBOL_HOME, 52, 52, UI_BUTTON_GHOST,
                                     home_clicked, NULL);
-    lv_obj_set_pos(home, 6, 5);
+    set_button_symbol_size(home, 28);
+    lv_obj_set_pos(home, 8, 6);
 
-    lv_obj_t *toggle = ui_button_icon(s_top_bar, LV_SYMBOL_BARS, 36, 36, UI_BUTTON_GHOST,
+    lv_obj_t *toggle = ui_button_icon(s_top_bar, LV_SYMBOL_BARS, 52, 52, UI_BUTTON_GHOST,
                                       sidebar_toggle_clicked, NULL);
-    lv_obj_set_pos(toggle, 44, 5);
+    set_button_symbol_size(toggle, 28);
+    lv_obj_set_pos(toggle, 64, 6);
 
     s_title = ui_label(s_top_bar, "", 20, theme->text);
-    lv_obj_set_pos(s_title, 92, 11);
-    lv_obj_set_width(s_title, s_width - 310);
+    lv_obj_set_pos(s_title, 128, 20);
+    lv_obj_set_width(s_title, s_width - 480);
     lv_label_set_long_mode(s_title, LV_LABEL_LONG_DOT);
 
     lv_obj_t *status = lv_obj_create(s_top_bar);
@@ -197,11 +218,17 @@ static void create_top_bar(void)
     lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(status, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(status, 12, LV_PART_MAIN);
 
-    s_sd_icon = ui_icon(status, LV_SYMBOL_SD_CARD, 20, theme->muted);
-    s_usb_icon = ui_icon(status, LV_SYMBOL_USB, 20, theme->muted);
-    s_wifi_icon = ui_icon(status, LV_SYMBOL_WIFI, 20, theme->muted);
+    s_sd_icon = ui_icon(status, LV_SYMBOL_SD_CARD, 28, theme->muted);
+    s_usb_icon = ui_icon(status, LV_SYMBOL_USB, 28, theme->muted);
+    s_wifi_icon = ui_icon(status, LV_SYMBOL_WIFI, 28, theme->muted);
+    s_battery_icon = ui_icon(status, LV_SYMBOL_BATTERY_EMPTY, 28, theme->muted);
+    s_battery_label = ui_label(status, "", 20, theme->text);
+    lv_obj_set_width(s_battery_label, 68);
+    lv_obj_set_style_text_align(s_battery_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_hidden(s_battery_icon, true);
+    lv_obj_set_hidden(s_battery_label, true);
     s_clock = ui_label(status, "--:--", 20, theme->text);
     lv_obj_set_style_text_font(s_clock, ui_display_font(20), LV_PART_MAIN);
 }
@@ -500,12 +527,129 @@ static void update_clock(void)
     ui_label_set_text(s_clock, text);
 }
 
+static void ensure_upload_toast(void)
+{
+    if (s_upload_toast != NULL) {
+        return;
+    }
+    const theme_palette_t *theme = theme_palette();
+    s_upload_toast = lv_obj_create(lv_layer_sys());
+    lv_obj_remove_style_all(s_upload_toast);
+    lv_obj_set_size(s_upload_toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(s_upload_toast, lv_color_hex(theme->panel), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_upload_toast, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_upload_toast, lv_color_hex(theme->success), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_upload_toast, 2, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_upload_toast, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(s_upload_toast, 18, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(s_upload_toast, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(s_upload_toast, 10, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_upload_toast, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_upload_toast, false);
+    lv_obj_set_clickable(s_upload_toast, false);
+    lv_obj_set_flex_flow(s_upload_toast, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_upload_toast, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_align(s_upload_toast, LV_ALIGN_BOTTOM_MID, 0, -24);
+
+    ui_icon(s_upload_toast, LV_SYMBOL_OK, 20, theme->success);
+    s_upload_toast_label = ui_label(s_upload_toast, "", 18, theme->text);
+    lv_label_set_long_mode(s_upload_toast_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(s_upload_toast_label, s_width > 260 ? s_width - 220 : 400,
+                               LV_PART_MAIN);
+    lv_obj_set_hidden(s_upload_toast, true);
+    s_upload_toast_visible = false;
+}
+
+static void show_upload_toast(const char *name, uint32_t count)
+{
+    ensure_upload_toast();
+    if (s_upload_toast == NULL || s_upload_toast_label == NULL) {
+        return;
+    }
+    char text[192];
+    if (count > 1) {
+        snprintf(text, sizeof(text), "%s%s (+%u)", i18n(STR_SHARE_UPLOADED), name,
+                 (unsigned)(count - 1));
+    } else {
+        snprintf(text, sizeof(text), "%s%s", i18n(STR_SHARE_UPLOADED), name);
+    }
+    ui_label_set_text(s_upload_toast_label, text);
+    lv_obj_set_hidden(s_upload_toast, false);
+    s_upload_toast_visible = true;
+    s_upload_toast_hide_at = lv_tick_get() + 4000;
+}
+
+static void update_battery_indicator(void)
+{
+    if (s_battery_icon == NULL || s_battery_label == NULL) {
+        return;
+    }
+    power_service_status_t power;
+    power_service_get_status(&power);
+    if (!power.available) {
+        lv_obj_set_hidden(s_battery_icon, true);
+        lv_obj_set_hidden(s_battery_label, true);
+        return;
+    }
+    const theme_palette_t *theme = theme_palette();
+    const char *symbol;
+    uint32_t color;
+    if (power.charging) {
+        symbol = LV_SYMBOL_CHARGE;
+        color = theme->accent;
+    } else {
+        if (power.percent >= 75) {
+            symbol = LV_SYMBOL_BATTERY_FULL;
+        } else if (power.percent >= 50) {
+            symbol = LV_SYMBOL_BATTERY_3;
+        } else if (power.percent >= 25) {
+            symbol = LV_SYMBOL_BATTERY_2;
+        } else if (power.percent >= 10) {
+            symbol = LV_SYMBOL_BATTERY_1;
+        } else {
+            symbol = LV_SYMBOL_BATTERY_EMPTY;
+        }
+        if (power.percent <= 10) {
+            color = theme->danger;
+        } else if (power.percent <= 20) {
+            color = theme->warning;
+        } else {
+            color = theme->success;
+        }
+    }
+    ui_label_set_text(s_battery_icon, symbol);
+    lv_obj_set_style_text_color(s_battery_icon, lv_color_hex(color), LV_PART_MAIN);
+    char text[8];
+    snprintf(text, sizeof(text), "%u%%", (unsigned)power.percent);
+    ui_label_set_text(s_battery_label, text);
+    lv_obj_set_hidden(s_battery_icon, false);
+    lv_obj_set_hidden(s_battery_label, false);
+}
+
 static void shell_tick_cb(lv_timer_t *timer)
 {
     (void)timer;
 
     wifi_manager_status_t wifi;
     wifi_manager_get_status(&wifi);
+
+    time_service_tick();
+    power_service_tick();
+    update_battery_indicator();
+
+    char upload_name[SHARE_SERVICE_UPLOAD_NAME_MAX];
+    uint32_t upload_count = 0;
+    if (share_service_take_upload(upload_name, sizeof(upload_name), &upload_count)) {
+        show_upload_toast(upload_name, upload_count);
+    }
+    if (s_upload_toast_visible &&
+        (int32_t)(lv_tick_get() - s_upload_toast_hide_at) >= 0) {
+        s_upload_toast_visible = false;
+        if (s_upload_toast != NULL) {
+            lv_obj_set_hidden(s_upload_toast, true);
+        }
+    }
 
     if (s_title != NULL) {
         update_clock();

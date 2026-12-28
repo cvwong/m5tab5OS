@@ -13,6 +13,13 @@ typedef enum {
 bool audio_player_init(void);
 bool audio_player_play(const char *path);
 bool audio_player_play_tone(uint32_t frequency_hz, uint32_t duration_ms, bool loop);
+/**
+ * @brief Play the clock-alarm pattern.
+ *
+ * duration_ms == 0 loops until stopped; a positive value stops after that many
+ * milliseconds.
+ */
+bool audio_player_play_alarm(uint32_t duration_ms);
 void audio_player_stop(void);
 void audio_player_pause(bool pause);
 

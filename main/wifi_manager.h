@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <esp_err.h>
 #include <esp_wifi_types.h>
 
@@ -89,3 +90,13 @@ bool wifi_manager_scan_get_result(uint16_t index, wifi_ap_record_t *result);
  * to NVS by the Wi-Fi driver.
  */
 esp_err_t wifi_manager_connect(const char *ssid, const char *password);
+
+/**
+ * @brief Restart SNTP and request an immediate time sync.
+ *
+ * Requires Wi-Fi STA connectivity.
+ */
+esp_err_t wifi_manager_sync_time(void);
+
+/** Number of completed SNTP sync events since boot. */
+uint32_t wifi_manager_ntp_sync_count(void);

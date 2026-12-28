@@ -243,6 +243,7 @@ void ui_style_slider(lv_obj_t *object)
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(object, lv_color_hex(theme->text), LV_PART_KNOB);
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_PART_KNOB);
+    lv_obj_set_style_radius(object, LV_RADIUS_CIRCLE, LV_PART_KNOB);
 }
 
 void ui_style_textarea(lv_obj_t *object)
@@ -255,6 +256,77 @@ void ui_style_textarea(lv_obj_t *object)
     lv_obj_set_style_radius(object, 10, LV_PART_MAIN);
     lv_obj_set_style_text_color(object, lv_color_hex(theme->text), LV_PART_MAIN);
 }
+
+/*
+ * Standard QWERTY on-screen keyboard maps.  LVGL's default map is already
+ * QWERTY-ordered, but it mixes punctuation into the letter rows, which makes
+ * the rows look unlike a regular keyboard.  These maps keep the letter rows
+ * clean and move the extra characters onto the "1#" symbols page.
+ *
+ * "ABC", "abc" and "1#" are the mode-switch titles understood by LVGL's
+ * keyboard handler.  LV_SYMBOL_* entries retain their built-in behaviour:
+ * backspace, newline, hide (cancel), cursor movement and OK (ready).
+ */
+#define KB_KEY_WIDTH(width) (LV_BUTTONMATRIX_CTRL_POPOVER | (width))
+#define KB_FN_WIDTH(width) (LV_KEYBOARD_CTRL_BUTTON_FLAGS | (width))
+#define KB_CHECKED_WIDTH(width) (LV_BUTTONMATRIX_CTRL_CHECKED | (width))
+#define KB_ARRAY_LEN(array) (sizeof(array) / sizeof((array)[0]))
+
+static const char * const keyboard_map_lower[] = {
+    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", LV_SYMBOL_BACKSPACE, "\n",
+    "a", "s", "d", "f", "g", "h", "j", "k", "l", LV_SYMBOL_NEW_LINE, "\n",
+    "ABC", "z", "x", "c", "v", "b", "n", "m", ",", ".", "\n",
+    "1#", LV_SYMBOL_KEYBOARD, LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, ""
+};
+
+static const char * const keyboard_map_upper[] = {
+    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", LV_SYMBOL_BACKSPACE, "\n",
+    "A", "S", "D", "F", "G", "H", "J", "K", "L", LV_SYMBOL_NEW_LINE, "\n",
+    "abc", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "\n",
+    "1#", LV_SYMBOL_KEYBOARD, LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, ""
+};
+
+static const char * const keyboard_map_special[] = {
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", LV_SYMBOL_BACKSPACE, "\n",
+    "abc", "-", "_", "=", "+", "/", "\\", "@", ":", ";", "\"", "'", "\n",
+    "(", ")", "[", "]", "{", "}", "<", ">", "#", "$", "%", "&", "*", "\n",
+    LV_SYMBOL_KEYBOARD, LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, "!", "?",
+    ",", ".", ""
+};
+
+static const lv_buttonmatrix_ctrl_t keyboard_ctrl_text[] = {
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_CHECKED_WIDTH(2),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_CHECKED_WIDTH(2),
+    KB_FN_WIDTH(2), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_FN_WIDTH(2), KB_FN_WIDTH(2), KB_CHECKED_WIDTH(1), 6, KB_CHECKED_WIDTH(1),
+    KB_FN_WIDTH(2)
+};
+
+static const lv_buttonmatrix_ctrl_t keyboard_ctrl_special[] = {
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_CHECKED_WIDTH(2),
+    KB_FN_WIDTH(2), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1),
+    KB_FN_WIDTH(2), KB_CHECKED_WIDTH(1), 6, KB_CHECKED_WIDTH(1), KB_FN_WIDTH(2),
+    KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1), KB_KEY_WIDTH(1)
+};
+
+_Static_assert(KB_ARRAY_LEN(keyboard_map_lower) == KB_ARRAY_LEN(keyboard_ctrl_text) + 4,
+               "lowercase keyboard map and control map size mismatch");
+_Static_assert(KB_ARRAY_LEN(keyboard_map_upper) == KB_ARRAY_LEN(keyboard_ctrl_text) + 4,
+               "uppercase keyboard map and control map size mismatch");
+_Static_assert(KB_ARRAY_LEN(keyboard_map_special) == KB_ARRAY_LEN(keyboard_ctrl_special) + 4,
+               "special keyboard map and control map size mismatch");
 
 void ui_style_keyboard(lv_obj_t *object)
 {
@@ -269,7 +341,7 @@ void ui_style_keyboard(lv_obj_t *object)
     lv_obj_set_style_bg_color(object, lv_color_hex(theme->panel_alt), LV_PART_ITEMS);
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_PART_ITEMS);
     lv_obj_set_style_text_color(object, lv_color_hex(theme->text), LV_PART_ITEMS);
-    lv_obj_set_style_text_font(object, ui_font(16), LV_PART_ITEMS);
+    lv_obj_set_style_text_font(object, ui_display_font(24), LV_PART_ITEMS);
     lv_obj_set_style_border_color(object, lv_color_hex(theme->border), LV_PART_ITEMS);
     lv_obj_set_style_border_width(object, 1, LV_PART_ITEMS);
     lv_obj_set_style_radius(object, 8, LV_PART_ITEMS);
@@ -282,4 +354,11 @@ void ui_style_keyboard(lv_obj_t *object)
                               LV_PART_ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(object, lv_color_hex(theme->on_accent),
                                 LV_PART_ITEMS | LV_STATE_CHECKED);
+
+    lv_keyboard_set_map(object, LV_KEYBOARD_MODE_TEXT_LOWER, keyboard_map_lower,
+                        keyboard_ctrl_text);
+    lv_keyboard_set_map(object, LV_KEYBOARD_MODE_TEXT_UPPER, keyboard_map_upper,
+                        keyboard_ctrl_text);
+    lv_keyboard_set_map(object, LV_KEYBOARD_MODE_SPECIAL, keyboard_map_special,
+                        keyboard_ctrl_special);
 }

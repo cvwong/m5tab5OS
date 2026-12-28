@@ -34,7 +34,8 @@ vendored in this repository or linked into the firmware.
 Other dependencies are provided by ESP-IDF 5.5.7 and the ESP Component
 Registry, including LVGL, the M5Stack Tab5 BSP, ESP-Hosted, network
 provisioning, USB host/MSC, audio codec support, the JPEG driver, and the
-HTTP server. Their exact versions and source hashes are recorded in
+HTTP server, and the camera/ISP components (`esp_video`, `esp_cam_sensor`,
+`esp_ipa`). Their exact versions and source hashes are recorded in
 [`dependencies.lock`](dependencies.lock), and their license files are included
 in the corresponding managed component directories after a build resolves
 them.

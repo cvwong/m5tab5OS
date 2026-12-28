@@ -9,6 +9,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "app_shell.h"
 #include "audio_player.h"
 #include "driver/jpeg_decode.h"
 #include "storage.h"
@@ -722,14 +723,15 @@ static void make_player_card(lv_obj_t *root)
     ui_label_i18n(controls, STR_MEDIA_VOLUME, 14, theme->muted);
     s_volume_slider = lv_slider_create(controls);
     ui_style_slider(s_volume_slider);
-    lv_obj_set_height(s_volume_slider, 16);
+    lv_obj_set_height(s_volume_slider, 28);
+    lv_obj_set_ext_click_area(s_volume_slider, 16);
     lv_obj_set_flex_grow(s_volume_slider, 1);
     lv_slider_set_range(s_volume_slider, 0, 100);
     lv_slider_set_value(s_volume_slider, audio_player_volume(), LV_ANIM_OFF);
     lv_obj_add_event_cb(s_volume_slider, volume_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_volume_slider, volume_changed, LV_EVENT_RELEASED, NULL);
-    s_volume_value = ui_label(controls, "", 14, theme->text);
-    lv_obj_set_width(s_volume_value, 40);
+    s_volume_value = ui_label(controls, "", 16, theme->text);
+    lv_obj_set_width(s_volume_value, 52);
     char volume_text[8];
     snprintf(volume_text, sizeof(volume_text), "%u", audio_player_volume());
     ui_label_set_text(s_volume_value, volume_text);
@@ -752,6 +754,22 @@ lv_obj_t *app_media_create(lv_obj_t *parent)
     s_volume_slider = NULL;
     s_volume_value = NULL;
     snprintf(s_cwd, sizeof(s_cwd), "%s", volume_root());
+    const char *launch_arg = app_shell_launch_arg();
+    if (launch_arg != NULL && launch_arg[0] == '/') {
+        bool sd_path = strcmp(launch_arg, STORAGE_SD_ROOT) == 0 ||
+                       strncmp(launch_arg, STORAGE_SD_ROOT "/",
+                               strlen(STORAGE_SD_ROOT) + 1) == 0;
+        bool usb_path = strcmp(launch_arg, STORAGE_USB_ROOT) == 0 ||
+                        strncmp(launch_arg, STORAGE_USB_ROOT "/",
+                                strlen(STORAGE_USB_ROOT) + 1) == 0;
+        if ((sd_path || usb_path) && strstr(launch_arg, "..") == NULL) {
+            struct stat info;
+            if (stat(launch_arg, &info) == 0 && S_ISDIR(info.st_mode)) {
+                s_volume = usb_path ? 1 : 0;
+                snprintf(s_cwd, sizeof(s_cwd), "%s", launch_arg);
+            }
+        }
+    }
     s_last_mounted = volume_mounted();
 
     lv_obj_t *root = lv_obj_create(parent);
