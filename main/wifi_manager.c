@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "esp_event.h"
+#include "esp_hosted.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -13,6 +14,7 @@
 #include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hosted_init.h"
 #include "network_provisioning/manager.h"
 #include "network_provisioning/scheme_softap.h"
 #include "sdkconfig.h"
@@ -399,7 +401,18 @@ esp_err_t wifi_manager_init(void)
         return ESP_OK;
     }
 
-    esp_err_t err = esp_netif_init();
+    /* The esp_hosted constructor's early call was deferred (see
+     * hosted_init.c). Allow the real initialization now that app_main has
+     * powered the C6. */
+    hosted_init_after_c6_power();
+    esp_err_t err = esp_hosted_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_hosted_init failed: %s", esp_err_to_name(err));
+        update_state(WIFI_MGR_STATE_UNAVAILABLE, "Wi-Fi co-processor did not start.");
+        return err;
+    }
+
+    err = esp_netif_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_netif_init failed: %s", esp_err_to_name(err));
         update_state(WIFI_MGR_STATE_UNAVAILABLE, "Wi-Fi network stack failed to start.");

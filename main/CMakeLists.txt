@@ -17,6 +17,7 @@ idf_component_register(
         "app_settings.c"
         "app_settings_ui.c"
         "app_shell.c"
+        "hosted_init.c"
         "i18n.c"
         "ota_manager.c"
         "print_service.c"
@@ -33,6 +34,7 @@ idf_component_register(
         app_update
         esp_app_format
         esp_event
+        esp_hosted
         esp_http_server
         esp_http_client
         esp_driver_jpeg
@@ -45,3 +47,8 @@ idf_component_register(
         nvs_flash
         json
 )
+
+# esp_hosted 2.12.12 calls esp_hosted_init() from a startup constructor. On
+# the Tab5 that runs before app_main can power the C6, so the real call is
+# deferred by main/hosted_init.c until the Wi-Fi manager allows it.
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_hosted_init")
