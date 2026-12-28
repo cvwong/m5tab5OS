@@ -6,7 +6,6 @@
 #include "esp_event.h"
 #include "esp_hosted.h"
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
@@ -457,7 +456,8 @@ esp_err_t wifi_manager_init(void)
     }
 
     uint8_t mac[6] = {0};
-    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+    if (esp_wifi_get_mac(WIFI_IF_STA, mac) != ESP_OK) {
+        ESP_LOGW(TAG, "Could not read the C6 Wi-Fi MAC; using PROV_000000");
         memset(mac, 0, sizeof(mac));
     }
     /* Keep the conventional PROV_ prefix so the Espressif provisioning apps

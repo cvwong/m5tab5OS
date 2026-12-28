@@ -5,12 +5,16 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.2 implements the full suite described below. It builds with
+Version 2.0.3 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.3** — Derive the provisioning SoftAP name from the ESP32-C6's Wi-Fi
+  MAC with `esp_wifi_get_mac()`. The previous P4-side `esp_read_mac()` lookup
+  failed on the Tab5, so the name always fell back to `PROV_000000`. Verified
+  on hardware as `PROV_94F0F0` on the bring-up unit.
 - **2.0.2** — Fixed Wi-Fi initialization on the Tab5. `esp_hosted` 2.12.12
   initializes its transport from a startup constructor, which runs before
   `app_main()` can enable the ESP32-C6 power rail; the SDIO link then failed
@@ -18,12 +22,13 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   wrapper, and the Wi-Fi manager initializes the host after the C6 is
   powered. Hardware verification now shows the C6 enumerating and the
   provisioning SoftAP starting. This also supersedes the 2.0.1 hardware
-  note that blamed the C6 bootloader for the SDIO failure.
+  note that blamed the C6 bootloader for the SDIO failure. The provisioning
+  SoftAP name in this release fell back to `PROV_000000`; fixed in 2.0.3.
 - **2.0.1** — Fixed a boot-time LVGL allocation failure found on a physical
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.2 or later.
+  because of the display-buffer boot crash; use 2.0.3 or later.
 
 ## Applications
 
@@ -108,12 +113,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.2.bin`](dist/m5tab5os-v2.0.2.bin). It is flashed at
+[`dist/m5tab5os-v2.0.3.bin`](dist/m5tab5os-v2.0.3.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.2.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.3.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -123,15 +128,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.2-app.bin`](dist/m5tab5os-v2.0.2-app.bin). This is the
+[`dist/m5tab5os-v2.0.3-app.bin`](dist/m5tab5os-v2.0.3-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.2 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.3 files are:
 
 ```text
-61ada0acd1f0df81a54971cf48413899b95c5583297676002f06a03006588dea  m5tab5os-v2.0.2.bin
-1c47c3408ebf6564183b42885cb74aede54607b678950810319d8b2d3cdc124d  m5tab5os-v2.0.2-app.bin
+414294fdbfd9baa2274c658e3126555d958a7763f25c8111ee7338b1eeed1e77  m5tab5os-v2.0.3.bin
+bc2abf150153b253f772c4fa26e747fc5016e1537ae67fca1605e31f9cac5c7c  m5tab5os-v2.0.3-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -322,8 +327,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.2.bin
-│   ├── m5tab5os-v2.0.2-app.bin
+│   ├── m5tab5os-v2.0.3.bin
+│   ├── m5tab5os-v2.0.3-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -381,7 +386,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.3 MB
-application image (`0x247260` bytes), leaving 67% free in each 7 MB OTA slot.
+application image (`0x246790` bytes), leaving 67% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -397,7 +402,8 @@ reinserted following an experimental SD-SPI test.
 
 The 2.0.2 image was then booted on the same unit and confirmed the display,
 touch, TF-card mount, and `Startup complete` again, with the Wi-Fi result
-described below.
+described below. Version 2.0.3 additionally fixes the provisioning SoftAP
+name, which now comes from the C6's Wi-Fi MAC.
 
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
@@ -405,10 +411,11 @@ builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
 runs with the full 2.12.12 C6 image. The cause was the esp_hosted 2.x
 initialization constructor running before `app_main()` could enable the C6
 power rail; it was not a C6 bootloader problem. Version 2.0.2 defers that
-initialization. In the final boot log the C6 reports `Card init success` and
+initialization; version 2.0.3 also uses the C6's MAC for the provisioning
+name. In the final boot log the C6 reports `Card init success` and
 `Identified slave [esp32c6]`, and the provisioning SoftAP starts
-(`PROV_000000`). The provisioning handshake and joining a network were not
-exercised in this bring-up.
+(`PROV_94F0F0` on the bring-up unit). The provisioning handshake and joining
+a network were not exercised in this bring-up.
 
 Wi-Fi provisioning completion and an actual network connection, network
 printing, USB IPP printing, USB mass storage, audio playback, the HTTP share
