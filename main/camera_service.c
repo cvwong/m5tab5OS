@@ -549,35 +549,51 @@ static void camera_v4l2_cleanup(camera_v4l2_t *camera)
 
 static esp_err_t camera_process_frame(ppa_client_handle_t ppa, const camera_v4l2_t *camera,
                                       const uint8_t *input, uint8_t *output, uint32_t out_width,
-                                      uint32_t out_height, size_t out_size)
+                                      uint32_t out_height, size_t out_size, bool native_crop)
 {
     if (out_width == 0 || out_height == 0 || camera->width == 0 || camera->height == 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
     /*
-     * Keep the preview's aspect ratio by center-cropping the sensor frame.
-     * A 1600x1200 still is saved at full resolution; the 960x540 preview uses
-     * the central 1600x900 area instead of being squeezed into 16:9.
+     * A full-resolution 1600x1200 still is saved at full resolution.  The
+     * preview uses a centered native crop instead: the PPA scaling factor has
+     * only four fractional bits, so scaling the 1600x820 preview crop to
+     * 1280x656 (0.8) actually applies 0.75 and leaves the right 80 columns and
+     * bottom 41 rows of the buffer unfilled.  A 1:1 crop fills the buffer
+     * exactly and keeps the preview crop offsets 16-pixel aligned.
      */
     uint32_t crop_w = camera->width;
     uint32_t crop_h = camera->height;
     uint32_t crop_x = 0;
     uint32_t crop_y = 0;
-    uint64_t width_scaled = (uint64_t)out_width * camera->height;
-    uint64_t height_scaled = (uint64_t)out_height * camera->width;
-    if (width_scaled < height_scaled) {
-        crop_w = (uint32_t)(((uint64_t)camera->height * out_width) / out_height);
-        if (crop_w == 0 || crop_w > camera->width) {
-            crop_w = camera->width;
-        }
+    if (native_crop) {
+        crop_w = out_width < camera->width ? out_width : camera->width;
+        crop_h = out_height < camera->height ? out_height : camera->height;
         crop_x = (camera->width - crop_w) / 2;
-    } else if (width_scaled > height_scaled) {
-        crop_h = (uint32_t)(((uint64_t)camera->width * out_height) / out_width);
-        if (crop_h == 0 || crop_h > camera->height) {
-            crop_h = camera->height;
-        }
         crop_y = (camera->height - crop_h) / 2;
+        static bool crop_logged;
+        if (!crop_logged) {
+            crop_logged = true;
+            ESP_LOGI(TAG, "Preview native crop %ux%u at (%u,%u)", (unsigned)crop_w,
+                     (unsigned)crop_h, (unsigned)crop_x, (unsigned)crop_y);
+        }
+    } else {
+        uint64_t width_scaled = (uint64_t)out_width * camera->height;
+        uint64_t height_scaled = (uint64_t)out_height * camera->width;
+        if (width_scaled < height_scaled) {
+            crop_w = (uint32_t)(((uint64_t)camera->height * out_width) / out_height);
+            if (crop_w == 0 || crop_w > camera->width) {
+                crop_w = camera->width;
+            }
+            crop_x = (camera->width - crop_w) / 2;
+        } else if (width_scaled > height_scaled) {
+            crop_h = (uint32_t)(((uint64_t)camera->width * out_height) / out_width);
+            if (crop_h == 0 || crop_h > camera->height) {
+                crop_h = camera->height;
+            }
+            crop_y = (camera->height - crop_h) / 2;
+        }
     }
 
     ppa_srm_oper_config_t config = {
@@ -639,7 +655,7 @@ static void camera_produce_preview(const camera_v4l2_t *camera, ppa_client_handl
 
     esp_err_t err = camera_process_frame(
         ppa, camera, input, preview[index], CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT,
-        camera_frame_storage_size(CAMERA_PREVIEW_BYTES));
+        camera_frame_storage_size(CAMERA_PREVIEW_BYTES), true);
     if (err != ESP_OK) {
         static uint32_t failures;
         failures++;
@@ -799,7 +815,7 @@ static bool camera_take_photo(const camera_v4l2_t *camera, ppa_client_handle_t p
     } else {
         err = camera_process_frame(ppa, camera, input, photo, CAMERA_PHOTO_WIDTH,
                                    CAMERA_PHOTO_HEIGHT,
-                                   camera_frame_storage_size(CAMERA_PHOTO_BYTES));
+                                   camera_frame_storage_size(CAMERA_PHOTO_BYTES), false);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Photo PPA failed: %s", esp_err_to_name(err));

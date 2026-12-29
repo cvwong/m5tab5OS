@@ -17,7 +17,10 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   underneath. The timeout is configurable in **Settings → Display** as
   **5 s**, **10 s**, **30 s**, **1 min**, or **Never**, and is stored in NVS.
   Also adds a **Normal / 180°** landscape orientation setting that rotates the
-  interface and camera image by 180°.
+  interface and camera image by 180°. The Photos viewer's downscale now uses
+  an exact software box filter so its 1256×644 area is fully written, and the
+  Camera live preview uses a centered 1:1 sensor crop so the whole 1280×656
+  buffer is filled (the saved photo remains full-frame).
 - **2.0.8** — Fixes the on-screen keyboard: its hide key now hides only the
   keyboard instead of closing the prompt/Files/Remote dialog, and the keyboard
   can be brought back by tapping the text field or the dialog's keyboard
@@ -223,8 +226,8 @@ so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 `dist/SHA256SUMS` contains the release hashes. The v2.0.9 files are:
 
 ```text
-f71cbce453263e0fa5a4d933496f8f04d87501f969eb3dc7ead09795cdfa9b7e  m5tab5os-v2.0.9.bin
-d8ad5a26e8b31c2b6040c02da4e4823eeb6db25708526322e4bd0128797ea04d  m5tab5os-v2.0.9-app.bin
+ffa851accdf856f0e729ae54f895604b67e108412ff892ecd73f1102f4d69106  m5tab5os-v2.0.9.bin
+23fc12b2064460d0046d8cc60d8f8c19c38ae31453f3577171cecf2c23e5ee3f  m5tab5os-v2.0.9-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -375,7 +378,8 @@ chained to a CA in the ESP-IDF bundle.
   SC2356) fills the Camera app's content area: the preview pipeline produces
   1280×656, and the visible image is center-cropped to the current content
   width/height. The sensor is read through esp_video; the ISP converts its
-  RAW8 output to RGB565 and the PPA handles the scaling. The Take Photo and
+  RAW8 output to RGB565, and the PPA copies a centered 1:1 1280×656 sensor
+  region (no scaling, so the whole buffer is written). The Take Photo and
   Photos controls overlay the bottom of the preview.
 - **Take photo** saves the full **1600×1200** sensor frame as a JPEG (quality
   92) to `/sdcard/Photos/` using the hardware JPEG encoder. The filename is
@@ -387,10 +391,11 @@ chained to a CA in the ESP-IDF bundle.
   Camera. The live preview pauses while the list or viewer is open. The Photos
   button no longer goes through Media.
 - The viewer displays each photo at the full 1256×644 area with a centered
-  crop, scaled by the PPA. A small background cache decodes and scales the
-  previous and next photos ahead of time and keeps the photo just left, so
-  Previous/Next normally swaps an already prepared image. The image currently
-  on screen stays visible while a cache miss loads.
+  crop, downscaled by an exact software box filter (the PPA's unaligned
+  right/bottom output edges could be left unfilled). A small background cache
+  decodes and scales the previous and next photos ahead of time and keeps the
+  photo just left, so Previous/Next normally swaps an already prepared image.
+  The image currently on screen stays visible while a cache miss loads.
 - The hardware JPEG decoder uses the RGB565 byte order expected by the display,
   so photos show the same colours in the viewer and in the saved file. The
   Media JPEG viewer uses the same corrected decoder order.
@@ -566,10 +571,12 @@ Key implementation notes:
   MIPI DPHY LDO, so the camera initialization skips LDO acquisition. On
   ESP32-P4 revisions below 3.0 the SC202CS black-level target is cleared and
   saved photos use the RGB888 path that Drawing also uses. The sensor runs in
-  its 1600×1200 RAW8 mode; stills are the full frame, the 960×540 preview is a
-  16:9 center crop, and full-frame stills copy the sensor frame directly
-  instead of a 1:1 PPA pass. The photo viewer uses the hardware JPEG decoder
-  with the display's RGB565 byte order.
+  its 1600×1200 RAW8 mode; stills are the full frame and are copied directly
+  instead of a 1:1 PPA pass. The 1280×656 preview is a centered 1:1 sensor
+  crop, because the PPA's four-bit fractional scaling could not fill the
+  buffer at the requested 0.8 ratio. The photo viewer uses the hardware JPEG
+  decoder with the display's RGB565 byte order and an exact software
+  downscale.
 - The clock uses the RX8130 RTC; the battery monitor uses the INA226. Battery
   charging is enabled through the board's power expander. The timezone offset
   persists in NVS.
@@ -582,7 +589,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x278750` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x278630` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -648,27 +655,35 @@ fixed-focus module.
 
 The 2.0.8 image adds the keyboard hide/reopen fix, the full-area Camera
 preview and Photo viewer, the background photo prefetch cache, and PPA photo
-scaling. On the bring-up unit the camera preview ran at 1280×656 and the
-photo viewer filled its 1256×644 area; serial logs confirmed the
+scaling. On the bring-up unit the camera preview was configured for 1280×656
+and the photo viewer for 1256×644; serial logs confirmed the
 Previous/Next cache path (`Viewer ... cache, total 0 ms`) while prefetch ran
-in the background. The saved stills remained 1600×1200. The right-edge cyan
-streaks visible in phone photos and video of the live view were examined
-frame by frame; they lie on the glossy bezel outside the lit display, near
-the camera lens, and are reflections rather than camera or display output.
-The keyboard hide/reopen path was implemented for prompts, Files, Remote and
-the Editor; the operator's final testing focused on the camera and photo
-viewer.
+in the background. The saved stills remained 1600×1200. The live-view edge
+streak was later traced to an unfilled PPA preview-buffer edge; an earlier
+reflection explanation was incorrect (see the 2.0.9 follow-up). The keyboard
+hide/reopen path was implemented for prompts, Files, Remote and the Editor;
+the operator's final testing focused on the camera and photo viewer.
 
 The 2.0.9 image adds idle standby and the configurable timeout. On the
 bring-up unit the serial log recorded `Entered standby after 5 seconds` and
 `Woke from standby` after a touch, and a later 60-second inactivity timeout
 also blanked the screen. Selecting **Never** logged `Standby disabled`, and
 that setting remained in effect across the next reboot. The wake tap is
-caught by the standby layer so it does not press the underlying UI. A fresh
-camera-live-view video was also inspected: the cyan line at the bottom-right
-corner extends onto the glossy bezel and is a reflection rather than camera
-or LCD output. The landscape orientation flip was exercised on the unit: the
-serial log recorded `Interface orientation: 180 degrees` and then `normal`.
+caught by the standby layer so it does not press the underlying UI. The
+landscape orientation flip was exercised on the unit: the serial log
+recorded `Interface orientation: 180 degrees` and then `normal`.
+
+The 2.0.9 follow-up fixes the Camera/Photos edge artifacts. The operator
+reported a streak on the live view that appeared on the first Camera open
+after a cold boot. Raw preview-frame dumps showed the PPA was filling only
+1200×615 of the 1280×656 preview buffer: the requested 0.8 scale is
+quantized to 0.75 by the PPA's four fractional bits, leaving the right 80
+columns and bottom 41 rows unfilled. The preview now uses a centered 1:1
+sensor crop, which fills the buffer exactly and makes the live view slightly
+more zoomed; saved stills remain 1600×1200. The Photos viewer's unaligned
+1256×644 output showed the same class of unfilled-edge strips, so it now
+uses the exact software box-filter downscale while keeping the prefetch
+cache. After the change the operator confirmed the live view was clean.
 
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host

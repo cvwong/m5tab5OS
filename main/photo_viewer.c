@@ -15,12 +15,9 @@
 #include "freertos/task.h"
 
 #include "driver/jpeg_decode.h"
-#include "driver/ppa.h"
 #include "esp_err.h"
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "esp_private/esp_cache_private.h"
 #include "storage.h"
 #include "theme.h"
 #include "ui_kit.h"
@@ -79,9 +76,6 @@ typedef struct {
     char path[PHOTO_VIEW_PATH_MAX];
 } photo_prefetch_request_t;
 
-static ppa_client_handle_t s_ppa_clients[2];
-static bool s_ppa_checked[2];
-static size_t s_display_alignment;
 static int64_t s_last_read_us;
 static int64_t s_last_decode_us;
 
@@ -267,48 +261,6 @@ static bool photo_decode_jpeg(const char *path, uint8_t **pixels_out, lv_image_d
     return true;
 }
 
-static size_t photo_display_alignment(void)
-{
-    if (s_display_alignment == 0) {
-        size_t alignment = 0;
-        if (esp_cache_get_alignment(MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA, &alignment) != ESP_OK ||
-            alignment == 0) {
-            alignment = 64;
-        }
-        s_display_alignment = alignment;
-    }
-    return s_display_alignment;
-}
-
-static bool photo_ppa_ready(int index)
-{
-    if (index < 0 || index > 1) {
-        return false;
-    }
-    if (!s_ppa_checked[index]) {
-        s_ppa_checked[index] = true;
-        ppa_client_config_t config = {
-            .oper_type = PPA_OPERATION_SRM,
-        };
-        if (ppa_register_client(&config, &s_ppa_clients[index]) != ESP_OK) {
-            s_ppa_clients[index] = NULL;
-            ESP_LOGW(TAG, "PPA photo scaling is unavailable");
-        }
-    }
-    return s_ppa_clients[index] != NULL;
-}
-
-static uint8_t *photo_alloc_display(size_t bytes, size_t *allocated_out)
-{
-    size_t alignment = photo_display_alignment();
-    size_t size = (bytes + alignment - 1u) & ~(alignment - 1u);
-    void *pointer = heap_caps_aligned_alloc(alignment, size, MALLOC_CAP_SPIRAM);
-    if (pointer != NULL) {
-        *allocated_out = size;
-    }
-    return (uint8_t *)pointer;
-}
-
 /*
  * Choose the centred region of the source that has the display area's aspect
  * ratio, so the photo can fill the viewer without black margins.
@@ -346,62 +298,6 @@ static void photo_cover_crop(uint32_t width, uint32_t height, uint32_t *crop_x_o
     *crop_y_out = crop_y;
     *crop_w_out = crop_w;
     *crop_h_out = crop_h;
-}
-
-static bool photo_scale_ppa(int ppa_index, const uint8_t *source, uint32_t source_width,
-                            uint32_t source_height, uint32_t crop_x, uint32_t crop_y,
-                            uint32_t crop_w, uint32_t crop_h, uint8_t *destination,
-                            size_t destination_size)
-{
-    if (!photo_ppa_ready(ppa_index) || source_width == 0 ||
-        source_height < crop_y + crop_h ||
-        crop_x + crop_w > source_width || crop_w == 0 || crop_h == 0) {
-        return false;
-    }
-    ppa_srm_oper_config_t config = {
-        .in =
-            {
-                .buffer = (void *)source,
-                .pic_w = source_width,
-                .pic_h = source_height,
-                .block_w = crop_w,
-                .block_h = crop_h,
-                .block_offset_x = crop_x,
-                .block_offset_y = crop_y,
-                .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
-                .yuv_range = PPA_COLOR_RANGE_FULL,
-                .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601,
-            },
-        .out =
-            {
-                .buffer = destination,
-                .buffer_size = (uint32_t)destination_size,
-                .pic_w = PHOTO_VIEW_AREA_W,
-                .pic_h = PHOTO_VIEW_AREA_H,
-                .block_offset_x = 0,
-                .block_offset_y = 0,
-                .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
-                .yuv_range = PPA_COLOR_RANGE_FULL,
-                .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601,
-            },
-        .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
-        .scale_x = (float)PHOTO_VIEW_AREA_W / (float)crop_w,
-        .scale_y = (float)PHOTO_VIEW_AREA_H / (float)crop_h,
-        .mirror_x = false,
-        .mirror_y = false,
-        .rgb_swap = false,
-        .byte_swap = false,
-        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
-        .alpha_fix_val = 0,
-        .mode = PPA_TRANS_MODE_BLOCKING,
-        .user_data = NULL,
-    };
-    esp_err_t err = ppa_do_scale_rotate_mirror(s_ppa_clients[ppa_index], &config);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "PPA photo scale failed: %s", esp_err_to_name(err));
-        return false;
-    }
-    return true;
 }
 
 static void photo_prepare_scale(uint32_t source_x, uint32_t source_y, uint32_t source_width,
@@ -481,10 +377,13 @@ static void photo_scale_rgb565(const uint8_t *source, uint32_t source_stride,
 
 /*
  * Decode a JPEG and scale/crop it to the viewer's display size.  The caller
- * holds s_load_lock so only one JPEG decode and one PPA client are in use at
- * a time.  The returned buffer is owned by the caller.
+ * holds s_load_lock so only one JPEG decode is in use at a time.  The viewer
+ * downscale is done in software: the PPA leaves the unaligned right/bottom
+ * edge of the 1256x644 output unfilled, which showed stale image data as
+ * strips.  The prefetch cache hides the software-scaler cost.  The returned
+ * buffer is owned by the caller.
  */
-static bool photo_build_display(const char *path, int ppa_index, uint8_t **pixels_out,
+static bool photo_build_display(const char *path, bool prefetch, uint8_t **pixels_out,
                                 lv_image_dsc_t *descriptor_out)
 {
     int64_t load_start = esp_timer_get_time();
@@ -505,25 +404,14 @@ static bool photo_build_display(const char *path, int ppa_index, uint8_t **pixel
     photo_cover_crop(width, height, &crop_x, &crop_y, &crop_w, &crop_h);
 
     size_t display_bytes = (size_t)PHOTO_VIEW_AREA_W * PHOTO_VIEW_AREA_H * 2u;
-    size_t allocated_display = 0;
-    uint8_t *display = photo_alloc_display(display_bytes, &allocated_display);
+    uint8_t *display = (uint8_t *)malloc(display_bytes);
     if (display == NULL) {
         free(pixels);
         return false;
     }
-    uint32_t padded_height =
-        descriptor.header.stride != 0
-            ? (uint32_t)(descriptor.data_size / descriptor.header.stride)
-            : 0;
-    bool scaled = photo_scale_ppa(ppa_index, pixels, descriptor.header.stride / 2u,
-                                  padded_height, crop_x, crop_y, crop_w, crop_h, display,
-                                  allocated_display);
-    if (!scaled) {
-        photo_prepare_scale(crop_x, crop_y, crop_w, crop_h, PHOTO_VIEW_AREA_W,
-                            PHOTO_VIEW_AREA_H);
-        photo_scale_rgb565(pixels, descriptor.header.stride, display, PHOTO_VIEW_AREA_W,
-                           PHOTO_VIEW_AREA_H);
-    }
+    photo_prepare_scale(crop_x, crop_y, crop_w, crop_h, PHOTO_VIEW_AREA_W, PHOTO_VIEW_AREA_H);
+    photo_scale_rgb565(pixels, descriptor.header.stride, display, PHOTO_VIEW_AREA_W,
+                       PHOTO_VIEW_AREA_H);
     free(pixels);
     int64_t scale_done = esp_timer_get_time();
 
@@ -542,11 +430,11 @@ static bool photo_build_display(const char *path, int ppa_index, uint8_t **pixel
     int64_t load_done = esp_timer_get_time();
     const char *name = strrchr(path, '/');
     name = name != NULL ? name + 1 : path;
-    ESP_LOGD(TAG, "%s %s: read %lld ms, decode %lld ms, scale %lld ms, total %lld ms%s",
-             ppa_index == 1 ? "Prefetch" : "Photo", name,
+    ESP_LOGD(TAG, "%s %s: read %lld ms, decode %lld ms, scale %lld ms, total %lld ms",
+             prefetch ? "Prefetch" : "Photo", name,
              (long long)(s_last_read_us / 1000), (long long)(s_last_decode_us / 1000),
              (long long)((scale_done - scale_start) / 1000),
-             (long long)((load_done - load_start) / 1000), scaled ? "" : " (software)");
+             (long long)((load_done - load_start) / 1000));
     return true;
 }
 
@@ -725,7 +613,7 @@ static void photo_prefetch_task(void *arg)
             if (photo_prefetch_wanted(name, generation) && !photo_cache_contains(name)) {
                 uint8_t *pixels = NULL;
                 lv_image_dsc_t descriptor;
-                if (photo_build_display(requests[i].path, 1, &pixels, &descriptor)) {
+                if (photo_build_display(requests[i].path, true, &pixels, &descriptor)) {
                     photo_cache_store(name, pixels, &descriptor, generation);
                 }
             }
@@ -935,12 +823,12 @@ static void photo_viewer_load_current(void)
     if (!from_cache) {
         bool loaded = false;
         if (s_load_lock == NULL) {
-            loaded = photo_build_display(path, 0, &pixels, &descriptor);
+            loaded = photo_build_display(path, false, &pixels, &descriptor);
         } else {
             xSemaphoreTake(s_load_lock, portMAX_DELAY);
             from_cache = photo_cache_take(name, &pixels, &descriptor);
             if (!from_cache) {
-                loaded = photo_build_display(path, 0, &pixels, &descriptor);
+                loaded = photo_build_display(path, false, &pixels, &descriptor);
             }
             xSemaphoreGive(s_load_lock);
         }
