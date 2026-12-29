@@ -20,7 +20,9 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   interface and camera image by 180°. The Photos viewer's downscale now uses
   an exact software box filter so its 1256×644 area is fully written, and the
   Camera live preview uses a centered 1:1 sensor crop so the whole 1280×656
-  buffer is filled (the saved photo remains full-frame).
+  buffer is filled (the saved photo remains full-frame). Text fields now draw
+  the blinking caret in the app's text colour, so it is visible in the dark
+  theme.
 - **2.0.8** — Fixes the on-screen keyboard: its hide key now hides only the
   keyboard instead of closing the prompt/Files/Remote dialog, and the keyboard
   can be brought back by tapping the text field or the dialog's keyboard
@@ -226,8 +228,8 @@ so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 `dist/SHA256SUMS` contains the release hashes. The v2.0.9 files are:
 
 ```text
-ffa851accdf856f0e729ae54f895604b67e108412ff892ecd73f1102f4d69106  m5tab5os-v2.0.9.bin
-23fc12b2064460d0046d8cc60d8f8c19c38ae31453f3577171cecf2c23e5ee3f  m5tab5os-v2.0.9-app.bin
+7da04b46090b51129c1a09424878511300e52204feb69ac737ec883b6715f86f  m5tab5os-v2.0.9.bin
+c87d54484712ae75ba1ee13138ad58471588262ea425cfd30a844c2f314245e9  m5tab5os-v2.0.9-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -589,7 +591,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x278630` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x2786b0` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -684,6 +686,12 @@ more zoomed; saved stills remain 1600×1200. The Photos viewer's unaligned
 1256×644 output showed the same class of unfilled-edge strips, so it now
 uses the exact software box-filter downscale while keeping the prefetch
 cache. After the change the operator confirmed the live view was clean.
+
+The same follow-up fixes the on-screen keyboard caret. The shared textarea
+style had overridden the text and background colours but not LVGL's built-in
+light-theme caret colour, so the caret was dark-on-dark in the default dark
+theme. It now uses the app's text colour with the usual 400 ms blink; the
+operator confirmed the caret is visible while typing.
 
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host

@@ -275,6 +275,19 @@ void ui_style_textarea(lv_obj_t *object)
     lv_obj_set_style_border_width(object, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(object, 10, LV_PART_MAIN);
     lv_obj_set_style_text_color(object, lv_color_hex(theme->text), LV_PART_MAIN);
+    /*
+     * LVGL's built-in theme is light, so its text caret is dark.  The app has
+     * its own dark palette and overrides the textarea's text and background,
+     * which would otherwise leave the caret dark-on-dark.  Style the caret
+     * with the app's text colour and keep the blinking animation.
+     */
+    lv_obj_set_style_border_color(object, lv_color_hex(theme->text),
+                                  LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_width(object, 2, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_side(object, LV_BORDER_SIDE_LEFT,
+                                 LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_pad_left(object, -1, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_set_style_anim_duration(object, 400, LV_PART_CURSOR | LV_STATE_FOCUSED);
 }
 
 /*
