@@ -38,10 +38,11 @@
 #define CAMERA_TASK_PRIORITY 5
 #define CAMERA_TASK_CORE 0
 #define CAMERA_DQBUF_TIMEOUT_US 200000
-#define CAMERA_JPEG_OUTPUT_SIZE (2u * 1024u * 1024u)
-#define CAMERA_JPEG_QUALITY 88
+#define CAMERA_JPEG_OUTPUT_SIZE (3u * 1024u * 1024u)
+#define CAMERA_JPEG_QUALITY 92
 
 #define CAMERA_PREVIEW_BYTES ((size_t)CAMERA_PREVIEW_WIDTH * CAMERA_PREVIEW_HEIGHT * 2u)
+#define CAMERA_SENSOR_BYTES ((size_t)CAMERA_SENSOR_WIDTH * CAMERA_SENSOR_HEIGHT * 2u)
 #define CAMERA_PHOTO_BYTES ((size_t)CAMERA_PHOTO_WIDTH * CAMERA_PHOTO_HEIGHT * 2u)
 #define CAMERA_PHOTO_BGR_BYTES ((size_t)CAMERA_PHOTO_WIDTH * CAMERA_PHOTO_HEIGHT * 3u)
 
@@ -384,8 +385,8 @@ static esp_err_t camera_v4l2_open(camera_v4l2_t *camera)
 
     memset(&format, 0, sizeof(format));
     format.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    format.fmt.pix.width = CAMERA_PHOTO_WIDTH;
-    format.fmt.pix.height = CAMERA_PHOTO_HEIGHT;
+    format.fmt.pix.width = CAMERA_SENSOR_WIDTH;
+    format.fmt.pix.height = CAMERA_SENSOR_HEIGHT;
     format.fmt.pix.pixelformat = V4L2_PIX_FMT_RGB565;
     format.fmt.pix.field = V4L2_FIELD_NONE;
     if (ioctl(fd, VIDIOC_S_FMT, &format) != 0) {
@@ -419,8 +420,8 @@ static esp_err_t camera_v4l2_open(camera_v4l2_t *camera)
         return ESP_FAIL;
     }
     camera_log_fourcc("Capture pixel format", format.fmt.pix.pixelformat);
-    if (format.fmt.pix.width != CAMERA_PHOTO_WIDTH ||
-        format.fmt.pix.height != CAMERA_PHOTO_HEIGHT) {
+    if (format.fmt.pix.width != CAMERA_SENSOR_WIDTH ||
+        format.fmt.pix.height != CAMERA_SENSOR_HEIGHT) {
         ESP_LOGE(TAG, "Unexpected camera resolution: %" PRIu32 "x%" PRIu32, format.fmt.pix.width,
                  format.fmt.pix.height);
         close(fd);
@@ -433,12 +434,12 @@ static esp_err_t camera_v4l2_open(camera_v4l2_t *camera)
         return ESP_ERR_NOT_SUPPORTED;
     }
     if (format.fmt.pix.bytesperline != 0 &&
-        format.fmt.pix.bytesperline != CAMERA_PHOTO_WIDTH * 2u) {
+        format.fmt.pix.bytesperline != CAMERA_SENSOR_WIDTH * 2u) {
         ESP_LOGE(TAG, "Unexpected camera stride: %" PRIu32, format.fmt.pix.bytesperline);
         close(fd);
         return ESP_ERR_INVALID_SIZE;
     }
-    if (format.fmt.pix.sizeimage != 0 && format.fmt.pix.sizeimage < CAMERA_PHOTO_BYTES) {
+    if (format.fmt.pix.sizeimage != 0 && format.fmt.pix.sizeimage < CAMERA_SENSOR_BYTES) {
         ESP_LOGE(TAG, "Camera image buffer is too small: %" PRIu32, format.fmt.pix.sizeimage);
         close(fd);
         return ESP_ERR_INVALID_SIZE;
@@ -558,16 +559,45 @@ static esp_err_t camera_process_frame(ppa_client_handle_t ppa, const camera_v4l2
                                       const uint8_t *input, uint8_t *output, uint32_t out_width,
                                       uint32_t out_height, size_t out_size)
 {
+    if (out_width == 0 || out_height == 0 || camera->width == 0 || camera->height == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    /*
+     * Keep the preview's aspect ratio by center-cropping the sensor frame.
+     * A 1600x1200 still is saved at full resolution; the 960x540 preview uses
+     * the central 1600x900 area instead of being squeezed into 16:9.
+     */
+    uint32_t crop_w = camera->width;
+    uint32_t crop_h = camera->height;
+    uint32_t crop_x = 0;
+    uint32_t crop_y = 0;
+    uint64_t width_scaled = (uint64_t)out_width * camera->height;
+    uint64_t height_scaled = (uint64_t)out_height * camera->width;
+    if (width_scaled < height_scaled) {
+        crop_w = (uint32_t)(((uint64_t)camera->height * out_width) / out_height);
+        if (crop_w == 0 || crop_w > camera->width) {
+            crop_w = camera->width;
+        }
+        crop_x = (camera->width - crop_w) / 2;
+    } else if (width_scaled > height_scaled) {
+        crop_h = (uint32_t)(((uint64_t)camera->width * out_height) / out_width);
+        if (crop_h == 0 || crop_h > camera->height) {
+            crop_h = camera->height;
+        }
+        crop_y = (camera->height - crop_h) / 2;
+    }
+
     ppa_srm_oper_config_t config = {
         .in =
             {
                 .buffer = input,
                 .pic_w = camera->width,
                 .pic_h = camera->height,
-                .block_w = camera->width,
-                .block_h = camera->height,
-                .block_offset_x = 0,
-                .block_offset_y = 0,
+                .block_w = crop_w,
+                .block_h = crop_h,
+                .block_offset_x = crop_x,
+                .block_offset_y = crop_y,
                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
                 .yuv_range = PPA_COLOR_RANGE_FULL,
                 .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601,
@@ -583,10 +613,10 @@ static esp_err_t camera_process_frame(ppa_client_handle_t ppa, const camera_v4l2
                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
                 .yuv_range = PPA_COLOR_RANGE_FULL,
                 .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601,
-            },
+        },
         .rotation_angle = camera_rotation_angle(),
-        .scale_x = (float)out_width / (float)camera->width,
-        .scale_y = (float)out_height / (float)camera->height,
+        .scale_x = (float)out_width / (float)crop_w,
+        .scale_y = (float)out_height / (float)crop_h,
         .mirror_x = false,
         .mirror_y = false,
         .rgb_swap = false,
@@ -765,9 +795,20 @@ static bool camera_take_photo(const camera_v4l2_t *camera, ppa_client_handle_t p
         ESP_LOGE(TAG, "Could not allocate the photo buffer");
         return false;
     }
-    esp_err_t err = camera_process_frame(ppa, camera, input, photo, CAMERA_PHOTO_WIDTH,
-                                         CAMERA_PHOTO_HEIGHT,
-                                         camera_frame_storage_size(CAMERA_PHOTO_BYTES));
+    esp_err_t err = ESP_OK;
+    if (CAMERA_ROTATION_DEG == 0 && camera->width == CAMERA_SENSOR_WIDTH &&
+        camera->height == CAMERA_SENSOR_HEIGHT) {
+        /*
+         * A full-resolution still is a 1:1 copy of the RGB565 sensor frame.
+         * Copying it directly avoids a large PPA operation that can disturb
+         * the live preview path on this P4 revision.
+         */
+        memcpy(photo, input, CAMERA_PHOTO_BYTES);
+    } else {
+        err = camera_process_frame(ppa, camera, input, photo, CAMERA_PHOTO_WIDTH,
+                                   CAMERA_PHOTO_HEIGHT,
+                                   camera_frame_storage_size(CAMERA_PHOTO_BYTES));
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Photo PPA failed: %s", esp_err_to_name(err));
         heap_caps_free(photo);

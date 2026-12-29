@@ -48,10 +48,12 @@ CONFIG_WIFI_RMT_SOFTAP_SUPPORT=y
 
 # Camera: SC202CS (also sold as SC2356) on MIPI-CSI. The ISP converts the
 # sensor's RAW8 output to RGB565 and the pipeline controller drives exposure
-# and white balance for the preview and photo capture paths.
+# and white balance for the preview and photo capture paths. Photos use the
+# full 1600x1200 sensor mode; the 960x540 preview is a centered 16:9 crop.
 CONFIG_CAMERA_SC202CS=y
 CONFIG_CAMERA_SC202CS_MIPI_RAW8_1280X720_30FPS=y
-CONFIG_CAMERA_SC202CS_MIPI_DEFAULT_FMT_RAW8_1280X720_30FPS=y
+CONFIG_CAMERA_SC202CS_MIPI_RAW8_1600X1200_30FPS=y
+CONFIG_CAMERA_SC202CS_MIPI_DEFAULT_FMT_RAW8_1600X1200_30FPS=y
 CONFIG_ESP_VIDEO_ENABLE_ISP_PIPELINE_CONTROLLER=y
 CONFIG_CAM_CTRL_SPI_ENABLE=n
 

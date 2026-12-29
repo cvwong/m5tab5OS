@@ -1,6 +1,7 @@
 #include "photo_viewer.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "storage.h"
+#include "theme.h"
 #include "ui_kit.h"
 
 #define TAG "photo_viewer"
@@ -40,11 +42,26 @@ static lv_obj_t *s_image;
 static lv_obj_t *s_prev_button;
 static lv_obj_t *s_next_button;
 
+static lv_obj_t *s_list_overlay;
+static lv_obj_t *s_list_count;
+static lv_obj_t *s_list_rows;
+
+static lv_obj_t *s_delete_modal;
+static lv_obj_t *s_delete_error;
+static size_t s_delete_index;
+static char s_delete_name[PHOTO_VIEW_NAME_MAX];
+
 static uint8_t *s_pixels;
 static lv_image_dsc_t s_descriptor;
 
 static void photo_viewer_load_current(void);
 static void photo_viewer_step(int delta);
+static void photo_viewer_update_nav(void);
+static void photo_viewer_close_viewer(void);
+static void photo_viewer_open_for_index(size_t index);
+static void photo_list_refresh(void);
+static void photo_request_delete(size_t index);
+static void photo_delete_modal_close(void);
 
 static bool photo_is_jpeg(const char *name)
 {
@@ -168,7 +185,7 @@ static bool photo_decode_jpeg(const char *path, uint8_t **pixels_out, lv_image_d
     }
     jpeg_decode_cfg_t config = {
         .output_format = JPEG_DECODE_OUT_FORMAT_RGB565,
-        .rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_RGB,
+        .rgb_order = JPEG_DEC_RGB_ELEMENT_ORDER_BGR,
         .conv_std = JPEG_YUV_RGB_CONV_STD_BT601,
     };
     uint32_t decoded_size = 0;
@@ -211,10 +228,16 @@ static void photo_viewer_show_message(i18n_str_t text)
     }
 }
 
-static void photo_viewer_close_clicked(lv_event_t *event)
+static void photo_viewer_back_clicked(lv_event_t *event)
 {
     (void)event;
-    photo_viewer_close();
+    photo_viewer_close_viewer();
+}
+
+static void photo_viewer_delete_clicked(lv_event_t *event)
+{
+    (void)event;
+    photo_request_delete(s_index);
 }
 
 static void photo_viewer_prev_clicked(lv_event_t *event)
@@ -265,7 +288,9 @@ static void photo_viewer_create_overlay(void)
     lv_obj_set_style_text_align(s_count, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     s_next_button = ui_button_i18n(header, STR_CAMERA_NEXT, 110, 40, UI_BUTTON_SECONDARY,
                                    photo_viewer_next_clicked, NULL);
-    ui_button_i18n(header, STR_CLOSE, 100, 40, UI_BUTTON_SECONDARY, photo_viewer_close_clicked,
+    ui_button_i18n(header, STR_FILES_DELETE, 100, 40, UI_BUTTON_DANGER,
+                   photo_viewer_delete_clicked, NULL);
+    ui_button_i18n(header, STR_BACK, 100, 40, UI_BUTTON_SECONDARY, photo_viewer_back_clicked,
                    NULL);
 
     s_area = lv_obj_create(s_overlay);
@@ -359,52 +384,18 @@ static void photo_viewer_load_current(void)
     }
 }
 
-bool photo_viewer_open(const char *directory)
+static void photo_viewer_update_nav(void)
 {
-    photo_viewer_close();
-    if (directory == NULL || directory[0] == '\0') {
-        return false;
+    bool multiple = s_file_count > 1;
+    if (s_prev_button != NULL) {
+        ui_button_set_enabled(s_prev_button, multiple);
     }
-    snprintf(s_directory, sizeof(s_directory), "%s", directory);
-    s_file_count = 0;
-    s_index = 0;
-    if (storage_sd_mounted()) {
-        photo_scan();
+    if (s_next_button != NULL) {
+        ui_button_set_enabled(s_next_button, multiple);
     }
-
-    photo_viewer_create_overlay();
-    if (s_overlay == NULL) {
-        return false;
-    }
-
-    if (s_file_count == 0) {
-        if (s_title != NULL) {
-            ui_label_set_i18n(s_title, STR_CAMERA_PHOTOS);
-        }
-        if (s_count != NULL) {
-            ui_label_set_text(s_count, "");
-        }
-        if (s_prev_button != NULL) {
-            ui_button_set_enabled(s_prev_button, false);
-        }
-        if (s_next_button != NULL) {
-            ui_button_set_enabled(s_next_button, false);
-        }
-        photo_viewer_show_message(storage_sd_mounted() ? STR_CAMERA_NO_PHOTOS : STR_CAMERA_NO_SD);
-    } else {
-        bool multiple = s_file_count > 1;
-        if (s_prev_button != NULL) {
-            ui_button_set_enabled(s_prev_button, multiple);
-        }
-        if (s_next_button != NULL) {
-            ui_button_set_enabled(s_next_button, multiple);
-        }
-        photo_viewer_load_current();
-    }
-    return true;
 }
 
-void photo_viewer_close(void)
+static void photo_viewer_close_viewer(void)
 {
     if (s_overlay != NULL) {
         lv_obj_delete(s_overlay);
@@ -422,11 +413,270 @@ void photo_viewer_close(void)
         s_pixels = NULL;
     }
     memset(&s_descriptor, 0, sizeof(s_descriptor));
+}
+
+static void photo_viewer_open_for_index(size_t index)
+{
+    if (index >= s_file_count) {
+        return;
+    }
+    s_index = index;
+    if (s_overlay == NULL) {
+        photo_viewer_create_overlay();
+    }
+    if (s_overlay == NULL) {
+        return;
+    }
+    photo_viewer_update_nav();
+    photo_viewer_load_current();
+}
+
+static void photo_delete_modal_close(void)
+{
+    if (s_delete_modal != NULL) {
+        lv_obj_delete(s_delete_modal);
+        s_delete_modal = NULL;
+    }
+    s_delete_error = NULL;
+}
+
+static void photo_delete_cancel_clicked(lv_event_t *event)
+{
+    (void)event;
+    photo_delete_modal_close();
+}
+
+static void photo_delete_confirm_clicked(lv_event_t *event)
+{
+    (void)event;
+    char path[PHOTO_VIEW_PATH_MAX];
+    int length = snprintf(path, sizeof(path), "%s/%s", s_directory, s_delete_name);
+    bool ok = length > 0 && length < (int)sizeof(path);
+    if (ok && remove(path) != 0 && errno != ENOENT) {
+        ok = false;
+    }
+    if (!ok) {
+        if (s_delete_error != NULL) {
+            ui_label_set_i18n(s_delete_error, STR_CAMERA_DELETE_FAILED);
+            lv_obj_set_hidden(s_delete_error, false);
+        }
+        return;
+    }
+
+    bool viewer_open = s_overlay != NULL;
+    size_t next_index = s_index;
+    if (s_delete_index < next_index) {
+        next_index--;
+    }
+    photo_delete_modal_close();
+    photo_scan();
+    if (viewer_open) {
+        if (s_file_count == 0) {
+            photo_viewer_close_viewer();
+        } else {
+            if (next_index >= s_file_count) {
+                next_index = s_file_count - 1;
+            }
+            s_index = next_index;
+            photo_viewer_update_nav();
+            photo_viewer_load_current();
+        }
+    }
+    photo_list_refresh();
+}
+
+static void photo_request_delete(size_t index)
+{
+    if (index >= s_file_count) {
+        return;
+    }
+    photo_delete_modal_close();
+    s_delete_index = index;
+    memcpy(s_delete_name, s_files[index], sizeof(s_delete_name));
+
+    const theme_palette_t *theme = theme_palette();
+    s_delete_modal = ui_overlay_create(lv_layer_top());
+    if (s_delete_modal == NULL) {
+        return;
+    }
+    lv_obj_t *panel = ui_modal_panel(s_delete_modal, 560, 280);
+    lv_obj_t *title = ui_label_i18n(panel, STR_FILES_DELETE, 20, theme->text);
+    lv_obj_set_pos(title, 30, 24);
+    lv_obj_t *name = ui_label(panel, s_delete_name, 16, theme->text);
+    lv_obj_set_width(name, 500);
+    lv_obj_set_pos(name, 30, 66);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+    lv_obj_t *confirm = ui_label_i18n(panel, STR_CAMERA_DELETE_CONFIRM, 16, theme->muted);
+    lv_obj_set_pos(confirm, 30, 100);
+    s_delete_error = ui_label(panel, "", 14, theme->danger);
+    lv_obj_set_pos(s_delete_error, 30, 140);
+    lv_obj_set_hidden(s_delete_error, true);
+    lv_obj_t *cancel = ui_button_i18n(panel, STR_FILES_CANCEL, 160, 48,
+                                      UI_BUTTON_SECONDARY, photo_delete_cancel_clicked, NULL);
+    lv_obj_set_pos(cancel, 170, 200);
+    lv_obj_t *remove_button = ui_button_i18n(panel, STR_FILES_DELETE, 170, 48,
+                                             UI_BUTTON_DANGER, photo_delete_confirm_clicked,
+                                             NULL);
+    lv_obj_set_pos(remove_button, 350, 200);
+}
+
+static void photo_list_row_clicked(lv_event_t *event)
+{
+    size_t index = (size_t)(intptr_t)lv_event_get_user_data(event);
+    photo_viewer_open_for_index(index);
+}
+
+static void photo_list_delete_clicked(lv_event_t *event)
+{
+    size_t index = (size_t)(intptr_t)lv_event_get_user_data(event);
+    photo_request_delete(index);
+}
+
+static void photo_list_close_clicked(lv_event_t *event)
+{
+    (void)event;
+    photo_viewer_close();
+}
+
+static void photo_list_refresh(void)
+{
+    if (s_list_overlay == NULL || s_list_rows == NULL) {
+        return;
+    }
+    lv_obj_clean(s_list_rows);
+    if (s_list_count != NULL) {
+        char count[32];
+        if (storage_sd_mounted()) {
+            snprintf(count, sizeof(count), "%u", (unsigned)s_file_count);
+        } else {
+            count[0] = '\0';
+        }
+        ui_label_set_text(s_list_count, count);
+    }
+
+    if (!storage_sd_mounted()) {
+        lv_obj_t *message = ui_label_i18n(s_list_rows, STR_CAMERA_NO_SD, 18, 0xFFC0C0C0);
+        lv_obj_set_width(message, LV_PCT(100));
+        lv_obj_set_style_text_align(message, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_margin_top(message, 80, LV_PART_MAIN);
+        return;
+    }
+    if (s_file_count == 0) {
+        lv_obj_t *message =
+            ui_label_i18n(s_list_rows, STR_CAMERA_NO_PHOTOS, 18, 0xFFC0C0C0);
+        lv_obj_set_width(message, LV_PCT(100));
+        lv_obj_set_style_text_align(message, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_margin_top(message, 80, LV_PART_MAIN);
+        return;
+    }
+
+    const theme_palette_t *theme = theme_palette();
+    for (size_t i = 0; i < s_file_count; ++i) {
+        lv_obj_t *row = lv_obj_create(s_list_rows);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_PCT(100), 56);
+        lv_obj_set_style_bg_color(row, lv_color_hex(theme->panel), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(row, lv_color_hex(theme->border), LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+        lv_obj_set_style_radius(row, 10, LV_PART_MAIN);
+        lv_obj_set_style_pad_hor(row, 12, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(row, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(row, false);
+        lv_obj_set_clickable(row, true);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                              LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 10, LV_PART_MAIN);
+        lv_obj_add_event_cb(row, photo_list_row_clicked, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)i);
+
+        lv_obj_t *name = ui_label(row, s_files[i], 16, theme->text);
+        lv_obj_set_flex_grow(name, 1);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+        ui_button_i18n(row, STR_FILES_DELETE, 120, 44, UI_BUTTON_DANGER,
+                       photo_list_delete_clicked, (void *)(intptr_t)i);
+    }
+}
+
+static void photo_list_create_overlay(void)
+{
+    s_list_overlay = lv_obj_create(lv_layer_top());
+    if (s_list_overlay == NULL) {
+        return;
+    }
+    lv_obj_remove_style_all(s_list_overlay);
+    lv_obj_set_size(s_list_overlay, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_list_overlay, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_list_overlay, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_clickable(s_list_overlay, true);
+    lv_obj_set_scrollable(s_list_overlay, false);
+    lv_obj_set_flex_flow(s_list_overlay, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_list_overlay, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list_overlay, 8, LV_PART_MAIN);
+
+    lv_obj_t *header = lv_obj_create(s_list_overlay);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_width(header, LV_PCT(100));
+    lv_obj_set_height(header, 44);
+    lv_obj_set_scrollable(header, false);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(header, 8, LV_PART_MAIN);
+
+    lv_obj_t *title = ui_label_i18n(header, STR_CAMERA_PHOTOS, 20, 0xFFFFFFFF);
+    lv_obj_set_flex_grow(title, 1);
+    s_list_count = ui_label(header, "", 16, 0xFFFFFFFF);
+    lv_obj_set_width(s_list_count, 100);
+    lv_obj_set_style_text_align(s_list_count, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    ui_button_i18n(header, STR_CLOSE, 100, 40, UI_BUTTON_SECONDARY, photo_list_close_clicked,
+                   NULL);
+
+    s_list_rows = lv_obj_create(s_list_overlay);
+    lv_obj_remove_style_all(s_list_rows);
+    lv_obj_set_width(s_list_rows, LV_PCT(100));
+    lv_obj_set_flex_grow(s_list_rows, 1);
+    lv_obj_set_scrollable(s_list_rows, true);
+    lv_obj_set_flex_flow(s_list_rows, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(s_list_rows, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_list_rows, 6, LV_PART_MAIN);
+
+    photo_list_refresh();
+}
+
+bool photo_viewer_open(const char *directory)
+{
+    photo_viewer_close();
+    if (directory == NULL || directory[0] == '\0') {
+        return false;
+    }
+    snprintf(s_directory, sizeof(s_directory), "%s", directory);
+    s_file_count = 0;
+    s_index = 0;
+    if (storage_sd_mounted()) {
+        photo_scan();
+    }
+    photo_list_create_overlay();
+    return s_list_overlay != NULL;
+}
+
+void photo_viewer_close(void)
+{
+    photo_delete_modal_close();
+    photo_viewer_close_viewer();
+    if (s_list_overlay != NULL) {
+        lv_obj_delete(s_list_overlay);
+        s_list_overlay = NULL;
+    }
+    s_list_count = NULL;
+    s_list_rows = NULL;
     s_file_count = 0;
     s_index = 0;
 }
 
 bool photo_viewer_is_open(void)
 {
-    return s_overlay != NULL;
+    return s_overlay != NULL || s_list_overlay != NULL;
 }

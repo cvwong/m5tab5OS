@@ -29,6 +29,7 @@ I18N(STR_WIFI_SETUP_INSTRUCTIONS,
      "In the app, choose this device, enter the PoP when prompted, and send your Wi-Fi credentials. Close hides this screen; use Show Setup to reopen it.",
      "在应用中选择此设备，按提示输入 PoP 并发送 Wi-Fi 凭据。关闭仅隐藏本页；可从“显示配网”重新打开。")
 I18N(STR_CLOSE, "Close", "关闭")
+I18N(STR_BACK, "Back", "返回")
 I18N(STR_CANCEL_RESTART, "Cancel & Restart", "取消并重启")
 I18N(STR_SETUP_WIFI, "Set up Wi-Fi", "设置 Wi-Fi")
 I18N(STR_CHANGE_WIFI, "Change Wi-Fi", "更换 Wi-Fi")
@@ -193,8 +194,8 @@ I18N(STR_PRINT_BUSY, "Printing...", "正在打印...")
 I18N(STR_PRINT_SUCCESS, "Print job sent", "打印任务已发送")
 I18N(STR_PRINT_ERROR, "Print job failed", "打印任务失败")
 I18N(STR_PRINT_FORMAT_NOTE,
-     "The printer must accept PDF or JPEG documents through IPP.",
-     "打印机必须支持通过 IPP 接收 PDF 或 JPEG 文档。")
+     "Only .txt or .jpg/.jpeg files can be printed.",
+     "仅可打印 .txt 或 .jpg/.jpeg 文件。")
 I18N(STR_PRINT_USB_NOTE, "Uses IPP over USB (printer class, protocol 4).",
      "使用 USB IPP（打印机类，协议 4）。")
 I18N(STR_PRINT_ADDRESS_HINT, "Example: ipp://192.168.1.50:631/ipp/print",
@@ -267,3 +268,5 @@ I18N(STR_CAMERA_PREVIOUS, "Previous", "上一张")
 I18N(STR_CAMERA_NEXT, "Next", "下一张")
 I18N(STR_CAMERA_NO_PHOTOS, "No photos yet.", "还没有照片。")
 I18N(STR_CAMERA_PHOTO_FAILED, "Could not open this photo.", "无法打开这张照片。")
+I18N(STR_CAMERA_DELETE_CONFIRM, "Delete this photo?", "确定删除这张照片？")
+I18N(STR_CAMERA_DELETE_FAILED, "Could not delete the photo.", "无法删除这张照片。")
