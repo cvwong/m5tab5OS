@@ -14,6 +14,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_app_desc.h"
 #include "ota_manager.h"
+#include "standby.h"
 #include "storage.h"
 #include "theme.h"
 #include "time_service.h"
@@ -28,6 +29,16 @@ static lv_obj_t *s_wifi_button;
 
 static lv_obj_t *s_brightness_slider;
 static lv_obj_t *s_brightness_value;
+static lv_obj_t *s_standby_buttons[5];
+
+static const uint16_t s_standby_seconds[5] = {5, 10, 30, 60, 0};
+static const i18n_str_t s_standby_labels[5] = {
+    STR_STANDBY_5S,
+    STR_STANDBY_10S,
+    STR_STANDBY_30S,
+    STR_STANDBY_1M,
+    STR_STANDBY_NEVER,
+};
 
 static lv_obj_t *s_ota_status;
 static lv_obj_t *s_ota_progress;
@@ -230,6 +241,22 @@ static void brightness_changed(lv_event_t *event)
     }
 }
 
+static void standby_timeout_clicked(lv_event_t *event)
+{
+    int index = (int)(intptr_t)lv_event_get_user_data(event);
+    if (index < 0 || index >= 5) {
+        return;
+    }
+    app_settings_set_standby_timeout((uint8_t)s_standby_seconds[index]);
+    standby_set_timeout_seconds(s_standby_seconds[index]);
+    for (int i = 0; i < 5; ++i) {
+        if (s_standby_buttons[i] != NULL) {
+            ui_button_set_style(s_standby_buttons[i],
+                                i == index ? UI_BUTTON_PRIMARY : UI_BUTTON_SECONDARY);
+        }
+    }
+}
+
 static void theme_mode_clicked(lv_event_t *event)
 {
     theme_mode_t mode = (theme_mode_t)(intptr_t)lv_event_get_user_data(event);
@@ -316,6 +343,20 @@ static void create_display_card(lv_obj_t *root)
     char brightness_text[8];
     snprintf(brightness_text, sizeof(brightness_text), "%u%%", brightness);
     ui_label_set_text(s_brightness_value, brightness_text);
+
+    lv_obj_t *standby_row = make_row(card);
+    lv_obj_t *standby_caption = ui_label_i18n(standby_row, STR_STANDBY, 16, theme->muted);
+    lv_obj_set_width(standby_caption, 220);
+    make_spacer(standby_row);
+    uint16_t standby_timeout = standby_get_timeout_seconds();
+    for (int i = 0; i < 5; ++i) {
+        s_standby_buttons[i] = ui_button_i18n(
+            standby_row, s_standby_labels[i], 110, 44,
+            standby_timeout == s_standby_seconds[i] ? UI_BUTTON_PRIMARY : UI_BUTTON_SECONDARY,
+            standby_timeout_clicked, (void *)(intptr_t)i);
+    }
+    lv_obj_t *standby_hint = ui_label_i18n(card, STR_STANDBY_HINT, 14, theme->muted);
+    lv_obj_set_width(standby_hint, LV_PCT(100));
 }
 
 static void format_utc_offset(int minutes, char *out, size_t size)
@@ -716,6 +757,7 @@ lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
     s_last_wifi_state = -1;
     s_last_ota_state = -1;
     s_last_ota_progress = -1;
+    memset(s_standby_buttons, 0, sizeof(s_standby_buttons));
 
     lv_obj_t *root = lv_obj_create(parent);
     ui_apply_screen(root);

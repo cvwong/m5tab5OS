@@ -30,3 +30,16 @@ uint8_t app_settings_get_brightness(uint8_t default_percent);
  * @brief Persist the backlight brightness to NVS.
  */
 void app_settings_set_brightness(uint8_t percent);
+
+/**
+ * @brief Read the saved standby timeout.
+ *
+ * @param default_seconds Value returned when no valid setting is stored.
+ * @return Timeout in seconds (one of 0, 5, 10, 30, 60; 0 disables standby).
+ */
+uint8_t app_settings_get_standby_timeout(uint8_t default_seconds);
+
+/**
+ * @brief Persist the standby timeout to NVS.
+ */
+void app_settings_set_standby_timeout(uint8_t seconds);

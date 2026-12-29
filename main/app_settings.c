@@ -5,6 +5,7 @@
 
 #define SETTINGS_NAMESPACE "tab5"
 #define KEY_BRIGHTNESS "brightness"
+#define KEY_STANDBY_TIMEOUT "standby_timeout"
 
 static const char *TAG = "app_settings";
 
@@ -127,4 +128,22 @@ uint8_t app_settings_get_brightness(uint8_t default_percent)
 void app_settings_set_brightness(uint8_t percent)
 {
     app_settings_set_u8(KEY_BRIGHTNESS, percent);
+}
+
+uint8_t app_settings_get_standby_timeout(uint8_t default_seconds)
+{
+    uint8_t value;
+    if (!app_settings_get_u8(KEY_STANDBY_TIMEOUT, &value) ||
+        (value != 0 && value != 5 && value != 10 && value != 30 && value != 60)) {
+        return default_seconds;
+    }
+    return value;
+}
+
+void app_settings_set_standby_timeout(uint8_t seconds)
+{
+    if (seconds != 0 && seconds != 5 && seconds != 10 && seconds != 30 && seconds != 60) {
+        return;
+    }
+    app_settings_set_u8(KEY_STANDBY_TIMEOUT, seconds);
 }

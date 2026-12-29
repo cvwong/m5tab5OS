@@ -5,12 +5,17 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.8 implements the full suite described below. It builds with
+Version 2.0.9 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.9** — Adds **idle standby**: after the selected inactivity timeout
+  the display backlight turns off, and the first touch wakes the screen. The
+  wake tap is caught by a full-screen layer so it does not press the UI
+  underneath. The timeout is configurable in **Settings → Display** as
+  **5 s**, **10 s**, **30 s**, **1 min**, or **Never**, and is stored in NVS.
 - **2.0.8** — Fixes the on-screen keyboard: its hide key now hides only the
   keyboard instead of closing the prompt/Files/Remote dialog, and the keyboard
   can be brought back by tapping the text field or the dialog's keyboard
@@ -85,7 +90,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.8 or later.
+  because of the display-buffer boot crash; use 2.0.9 or later.
 
 ## Applications
 
@@ -101,7 +106,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 | **Share** | Starts an authenticated HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. Sign in with the username and random password shown in the app. |
 | **Calculator** | Recursive-descent expression evaluator with the usual arithmetic, parentheses, and power operations. |
 | **Alarm** | Four persistent daily alarms, audible ringing through the speaker, and a 5-minute auto-stop safety limit. |
-| **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
+| **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, standby timeout, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
 
 Shell features:
 
@@ -112,6 +117,8 @@ Shell features:
   check, and per-app shortcut sidebar.
 - Built-in camera preview, JPEG capture to the TF card, and an in-app photo
   viewer with previous/next navigation.
+- Idle standby turns the display backlight off after a configurable timeout
+  (5 s, 10 s, 30 s, 1 min, or Never); any touch wakes the screen.
 - RX8130 battery-backed clock with RTC restore at boot, NTP sync, and a
   stored UTC-offset timezone.
 - Battery icon and percentage with charging status from the INA226; battery
@@ -120,8 +127,8 @@ Shell features:
   start.
 - QWERTY on-screen keyboard with a larger key font, uppercase and symbols
   pages, and cursor keys.
-- Theme, accent, language, brightness, sidebar visibility, and shortcut
-  selection persist in NVS.
+- Theme, accent, language, brightness, standby timeout, sidebar visibility,
+  and shortcut selection persist in NVS.
 
 ## Hardware and firmware requirements
 
@@ -190,12 +197,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.8.bin`](dist/m5tab5os-v2.0.8.bin). It is flashed at
+[`dist/m5tab5os-v2.0.9.bin`](dist/m5tab5os-v2.0.9.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.8.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.9.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -205,15 +212,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.8-app.bin`](dist/m5tab5os-v2.0.8-app.bin). This is the
+[`dist/m5tab5os-v2.0.9-app.bin`](dist/m5tab5os-v2.0.9-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.8 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.9 files are:
 
 ```text
-101af503771bc98161f4c835a86cb2b3b05ff1b1a3b0395b955170a934744da1  m5tab5os-v2.0.8.bin
-6f59ca0f97af37da0cdd6472ad56c78b990baef6beeb2d3b82a43ff0a0ca664b  m5tab5os-v2.0.8-app.bin
+1948d8403f064bc8faff6ef8aed1094a46c69919ac0f23cdc6e10a345016b172  m5tab5os-v2.0.9.bin
+c33df80c0150af13d3ae1bb650abf8b5d1ac44975e25f0233aa630987e7ad418  m5tab5os-v2.0.9-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -486,8 +493,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.8.bin
-│   ├── m5tab5os-v2.0.8-app.bin
+│   ├── m5tab5os-v2.0.9.bin
+│   ├── m5tab5os-v2.0.9-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -570,7 +577,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x277ab0` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x278450` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -646,6 +653,16 @@ the camera lens, and are reflections rather than camera or display output.
 The keyboard hide/reopen path was implemented for prompts, Files, Remote and
 the Editor; the operator's final testing focused on the camera and photo
 viewer.
+
+The 2.0.9 image adds idle standby and the configurable timeout. On the
+bring-up unit the serial log recorded `Entered standby after 5 seconds` and
+`Woke from standby` after a touch, and a later 60-second inactivity timeout
+also blanked the screen. Selecting **Never** logged `Standby disabled`, and
+that setting remained in effect across the next reboot. The wake tap is
+caught by the standby layer so it does not press the underlying UI. A fresh
+camera-live-view video was also inspected: the cyan line at the bottom-right
+corner extends onto the glossy bezel and is a reflection rather than camera
+or LCD output.
 
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host

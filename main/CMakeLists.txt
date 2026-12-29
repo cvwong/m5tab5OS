@@ -27,6 +27,7 @@ idf_component_register(
         "print_raster.c"
         "print_service.c"
         "share_service.c"
+        "standby.c"
         "ssh_client.c"
         "storage.c"
         "theme.c"

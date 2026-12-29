@@ -15,6 +15,7 @@
 #include "ota_manager.h"
 #include "power_service.h"
 #include "print_service.h"
+#include "standby.h"
 #include "storage.h"
 #include "theme.h"
 #include "time_service.h"
@@ -110,6 +111,7 @@ void app_main(void)
 
     bsp_display_lock(0);
     app_shell_init();
+    standby_init();
     bsp_display_unlock();
 
     err = bsp_display_brightness_set(brightness);

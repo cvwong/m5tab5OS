@@ -164,6 +164,26 @@ void ui_button_set_enabled(lv_obj_t *button, bool enabled)
     }
 }
 
+void ui_button_set_style(lv_obj_t *button, ui_button_style_t style)
+{
+    if (button == NULL) {
+        return;
+    }
+    button_style(button, style);
+    lv_obj_t *label = ui_button_label(button);
+    if (label == NULL) {
+        return;
+    }
+    const theme_palette_t *theme = theme_palette();
+    uint32_t fg = theme->on_accent;
+    if (style == UI_BUTTON_SECONDARY) {
+        fg = theme->text;
+    } else if (style == UI_BUTTON_GHOST) {
+        fg = theme->accent;
+    }
+    lv_obj_set_style_text_color(label, lv_color_hex(fg), LV_PART_MAIN);
+}
+
 lv_obj_t *ui_panel(lv_obj_t *parent, uint32_t color)
 {
     const theme_palette_t *theme = theme_palette();

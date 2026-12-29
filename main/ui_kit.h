@@ -35,6 +35,8 @@ lv_obj_t *ui_button_label(lv_obj_t *button);
 void ui_button_set_text(lv_obj_t *button, const char *text);
 void ui_button_set_text_i18n(lv_obj_t *button, i18n_str_t text);
 void ui_button_set_enabled(lv_obj_t *button, bool enabled);
+/** Change a button between primary/secondary/etc. styling. */
+void ui_button_set_style(lv_obj_t *button, ui_button_style_t style);
 
 lv_obj_t *ui_card(lv_obj_t *parent);
 lv_obj_t *ui_panel(lv_obj_t *parent, uint32_t color);
