@@ -16,6 +16,8 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   wake tap is caught by a full-screen layer so it does not press the UI
   underneath. The timeout is configurable in **Settings → Display** as
   **5 s**, **10 s**, **30 s**, **1 min**, or **Never**, and is stored in NVS.
+  Also adds a **Normal / 180°** landscape orientation setting that rotates the
+  interface and camera image by 180°.
 - **2.0.8** — Fixes the on-screen keyboard: its hide key now hides only the
   keyboard instead of closing the prompt/Files/Remote dialog, and the keyboard
   can be brought back by tapping the text field or the dialog's keyboard
@@ -106,7 +108,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 | **Share** | Starts an authenticated HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. Sign in with the username and random password shown in the app. |
 | **Calculator** | Recursive-descent expression evaluator with the usual arithmetic, parentheses, and power operations. |
 | **Alarm** | Four persistent daily alarms, audible ringing through the speaker, and a 5-minute auto-stop safety limit. |
-| **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, standby timeout, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
+| **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, standby timeout, interface orientation, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
 
 Shell features:
 
@@ -119,6 +121,8 @@ Shell features:
   viewer with previous/next navigation.
 - Idle standby turns the display backlight off after a configurable timeout
   (5 s, 10 s, 30 s, 1 min, or Never); any touch wakes the screen.
+- Runtime landscape orientation setting (**Normal / 180°**) flips the whole
+  interface and camera image by 180°.
 - RX8130 battery-backed clock with RTC restore at boot, NTP sync, and a
   stored UTC-offset timezone.
 - Battery icon and percentage with charging status from the INA226; battery
@@ -127,8 +131,8 @@ Shell features:
   start.
 - QWERTY on-screen keyboard with a larger key font, uppercase and symbols
   pages, and cursor keys.
-- Theme, accent, language, brightness, standby timeout, sidebar visibility,
-  and shortcut selection persist in NVS.
+- Theme, accent, language, brightness, standby timeout, interface orientation,
+  sidebar visibility, and shortcut selection persist in NVS.
 
 ## Hardware and firmware requirements
 
@@ -219,8 +223,8 @@ so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 `dist/SHA256SUMS` contains the release hashes. The v2.0.9 files are:
 
 ```text
-1948d8403f064bc8faff6ef8aed1094a46c69919ac0f23cdc6e10a345016b172  m5tab5os-v2.0.9.bin
-c33df80c0150af13d3ae1bb650abf8b5d1ac44975e25f0233aa630987e7ad418  m5tab5os-v2.0.9-app.bin
+f71cbce453263e0fa5a4d933496f8f04d87501f969eb3dc7ead09795cdfa9b7e  m5tab5os-v2.0.9.bin
+d8ad5a26e8b31c2b6040c02da4e4823eeb6db25708526322e4bd0128797ea04d  m5tab5os-v2.0.9-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -231,7 +235,7 @@ Run `idf.py menuconfig` and open **M5Tab5 OS**.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `APP_DISPLAY_ROTATION` | 90° | Landscape orientation. Pick 270° if the desktop is upside down; the camera image rotates with the UI. |
+| `APP_DISPLAY_ROTATION` | 90° | Boot default landscape orientation. Pick 270° if the desktop is upside down. Settings → Display can flip the interface 180° at runtime; the camera image rotates with it. |
 | `APP_OTA_URL` | empty | HTTPS URL of the firmware `.bin`. Empty disables OTA in the UI. |
 | `APP_PROV_POP` | `tab5-setup` | Proof-of-possession string for the provisioning app (1–64 characters). |
 | `APP_NTP_SERVER` | `pool.ntp.org` | NTP server used after Wi-Fi connects. |
@@ -390,9 +394,10 @@ chained to a CA in the ESP-IDF bundle.
 - The hardware JPEG decoder uses the RGB565 byte order expected by the display,
   so photos show the same colours in the viewer and in the saved file. The
   Media JPEG viewer uses the same corrected decoder order.
-- The image is upright for the default 90° landscape display rotation; the
-  270° display option rotates the camera image by 180° as well. Saved photos
-  use the RGB888 JPEG path that Drawing also uses.
+- The image is upright for the default 90° landscape display rotation. The
+  runtime 180° orientation setting rotates the camera preview and stills by
+  180° with the interface; a build with the 270° default behaves the same
+  way. Saved photos use the RGB888 JPEG path that Drawing also uses.
 - On ESP32-P4 revisions below 3.0 the SC202CS black-level target is cleared at
   startup to remove the colour cast; the ISP pipeline controller handles
   exposure and white balance.
@@ -577,7 +582,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x278450` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x278750` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -662,7 +667,8 @@ that setting remained in effect across the next reboot. The wake tap is
 caught by the standby layer so it does not press the underlying UI. A fresh
 camera-live-view video was also inspected: the cyan line at the bottom-right
 corner extends onto the glossy bezel and is a reflection rather than camera
-or LCD output.
+or LCD output. The landscape orientation flip was exercised on the unit: the
+serial log recorded `Interface orientation: 180 degrees` and then `normal`.
 
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host

@@ -1,12 +1,14 @@
 menu "M5Tab5 OS"
 
     choice APP_DISPLAY_ROTATION
-        prompt "Landscape display rotation"
+        prompt "Default landscape display rotation"
         default APP_DISPLAY_ROTATION_90
         help
             The Tab5 panel is 720x1280 in its native orientation. Pick the
             rotation that makes the dashboard upright on your unit. Both
-            choices produce a 1280x720 landscape UI.
+            choices produce a 1280x720 landscape UI. This is the boot
+            default; Settings -> Display can flip the interface by 180
+            degrees at runtime.
 
         config APP_DISPLAY_ROTATION_90
             bool "90 degrees"

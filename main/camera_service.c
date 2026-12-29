@@ -48,16 +48,14 @@
 
 /*
  * Calibrated on the Tab5: the camera's native landscape frame is upright with
- * our default 90-degree landscape display rotation. The alternate 270-degree
- * UI rotation needs the image turned by 180 degrees.
+ * our default 90-degree landscape display rotation. Flipping the interface
+ * by 180 degrees (270-degree display rotation) needs the image turned by 180.
  */
 #if CONFIG_APP_DISPLAY_ROTATION_270
-#define CAMERA_ROTATION_DEG 180
+#define CAMERA_DEFAULT_FLIPPED true
 #else
-#define CAMERA_ROTATION_DEG 0
+#define CAMERA_DEFAULT_FLIPPED false
 #endif
-_Static_assert(CAMERA_ROTATION_DEG == 0 || CAMERA_ROTATION_DEG == 180,
-               "preview scaling assumes the camera picture stays landscape");
 
 typedef struct {
     int fd;
@@ -84,6 +82,7 @@ static int s_preview_pending = -1;
 static int s_preview_displayed = -1;
 static uint32_t s_preview_sequence;
 static volatile bool s_preview_paused;
+static volatile bool s_orientation_flipped = CAMERA_DEFAULT_FLIPPED;
 
 static bool s_capture_pending;
 static bool s_capture_busy;
@@ -163,16 +162,8 @@ static void *camera_alloc_frame(size_t size)
 
 static ppa_srm_rotation_angle_t camera_rotation_angle(void)
 {
-    switch (CAMERA_ROTATION_DEG) {
-    case 90:
-        return PPA_SRM_ROTATION_ANGLE_90;
-    case 180:
-        return PPA_SRM_ROTATION_ANGLE_180;
-    case 270:
-        return PPA_SRM_ROTATION_ANGLE_270;
-    default:
-        return PPA_SRM_ROTATION_ANGLE_0;
-    }
+    return s_orientation_flipped ? PPA_SRM_ROTATION_ANGLE_180
+                                 : PPA_SRM_ROTATION_ANGLE_0;
 }
 
 #if CONFIG_ESP32P4_SELECTS_REV_LESS_V3
@@ -797,7 +788,7 @@ static bool camera_take_photo(const camera_v4l2_t *camera, ppa_client_handle_t p
         return false;
     }
     esp_err_t err = ESP_OK;
-    if (CAMERA_ROTATION_DEG == 0 && camera->width == CAMERA_SENSOR_WIDTH &&
+    if (!s_orientation_flipped && camera->width == CAMERA_SENSOR_WIDTH &&
         camera->height == CAMERA_SENSOR_HEIGHT) {
         /*
          * A full-resolution still is a 1:1 copy of the RGB565 sensor frame.
@@ -910,7 +901,7 @@ static void camera_task(void *arg)
     camera_set_state(CAMERA_SERVICE_STATE_RUNNING);
     ESP_LOGI(TAG, "Camera running (preview %dx%d, photo %dx%d, rotation %d)",
              CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT, CAMERA_PHOTO_WIDTH,
-             CAMERA_PHOTO_HEIGHT, CAMERA_ROTATION_DEG);
+             CAMERA_PHOTO_HEIGHT, s_orientation_flipped ? 180 : 0);
 
     while (!s_stop_requested) {
         struct v4l2_buffer buffer = {0};
@@ -1114,6 +1105,11 @@ camera_service_state_t camera_service_state(void)
     camera_service_state_t state = s_state;
     camera_unlock();
     return state;
+}
+
+void camera_service_set_orientation_flipped(bool flipped)
+{
+    s_orientation_flipped = flipped;
 }
 
 bool camera_service_preview_acquire(const uint8_t **pixels, uint32_t *sequence)

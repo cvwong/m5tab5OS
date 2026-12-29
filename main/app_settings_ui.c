@@ -13,6 +13,7 @@
 #include "app_shell.h"
 #include "bsp/esp-bsp.h"
 #include "esp_app_desc.h"
+#include "orientation.h"
 #include "ota_manager.h"
 #include "standby.h"
 #include "storage.h"
@@ -30,6 +31,7 @@ static lv_obj_t *s_wifi_button;
 static lv_obj_t *s_brightness_slider;
 static lv_obj_t *s_brightness_value;
 static lv_obj_t *s_standby_buttons[5];
+static lv_obj_t *s_orientation_buttons[2];
 
 static const uint16_t s_standby_seconds[5] = {5, 10, 30, 60, 0};
 static const i18n_str_t s_standby_labels[5] = {
@@ -257,6 +259,20 @@ static void standby_timeout_clicked(lv_event_t *event)
     }
 }
 
+static void orientation_clicked(lv_event_t *event)
+{
+    int index = (int)(intptr_t)lv_event_get_user_data(event);
+    bool flipped = index == 1;
+    orientation_set_flipped(flipped);
+    for (int i = 0; i < 2; ++i) {
+        if (s_orientation_buttons[i] != NULL) {
+            ui_button_set_style(s_orientation_buttons[i],
+                                ((i == 1) == flipped) ? UI_BUTTON_PRIMARY
+                                                      : UI_BUTTON_SECONDARY);
+        }
+    }
+}
+
 static void theme_mode_clicked(lv_event_t *event)
 {
     theme_mode_t mode = (theme_mode_t)(intptr_t)lv_event_get_user_data(event);
@@ -357,6 +373,23 @@ static void create_display_card(lv_obj_t *root)
     }
     lv_obj_t *standby_hint = ui_label_i18n(card, STR_STANDBY_HINT, 14, theme->muted);
     lv_obj_set_width(standby_hint, LV_PCT(100));
+
+    lv_obj_t *orientation_row = make_row(card);
+    lv_obj_t *orientation_caption = ui_label_i18n(orientation_row, STR_ORIENTATION, 16,
+                                                  theme->muted);
+    lv_obj_set_width(orientation_caption, 220);
+    make_spacer(orientation_row);
+    bool flipped = orientation_is_flipped();
+    s_orientation_buttons[0] = ui_button_i18n(
+        orientation_row, STR_ORIENTATION_NORMAL, 120, 44,
+        flipped ? UI_BUTTON_SECONDARY : UI_BUTTON_PRIMARY, orientation_clicked,
+        (void *)(intptr_t)0);
+    s_orientation_buttons[1] = ui_button_i18n(
+        orientation_row, STR_ORIENTATION_FLIPPED, 120, 44,
+        flipped ? UI_BUTTON_PRIMARY : UI_BUTTON_SECONDARY, orientation_clicked,
+        (void *)(intptr_t)1);
+    lv_obj_t *orientation_hint = ui_label_i18n(card, STR_ORIENTATION_HINT, 14, theme->muted);
+    lv_obj_set_width(orientation_hint, LV_PCT(100));
 }
 
 static void format_utc_offset(int minutes, char *out, size_t size)
@@ -758,6 +791,7 @@ lv_obj_t *app_settings_ui_create(lv_obj_t *parent)
     s_last_ota_state = -1;
     s_last_ota_progress = -1;
     memset(s_standby_buttons, 0, sizeof(s_standby_buttons));
+    memset(s_orientation_buttons, 0, sizeof(s_orientation_buttons));
 
     lv_obj_t *root = lv_obj_create(parent);
     ui_apply_screen(root);

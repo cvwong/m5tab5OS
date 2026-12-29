@@ -21,6 +21,7 @@ idf_component_register(
         "camera_service.c"
         "hosted_init.c"
         "i18n.c"
+        "orientation.c"
         "ota_manager.c"
         "photo_viewer.c"
         "power_service.c"

@@ -30,6 +30,9 @@ void camera_service_stop(void);
 
 camera_service_state_t camera_service_state(void);
 
+/** Rotate preview and stills by 180 degrees to match the interface. */
+void camera_service_set_orientation_flipped(bool flipped);
+
 /**
  * Claim the newest preview frame. The caller must hand the buffer to LVGL as
  * the canvas buffer and then call camera_service_preview_commit().

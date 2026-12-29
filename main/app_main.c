@@ -12,6 +12,7 @@
 #include "esp_system.h"
 #include "i18n.h"
 #include "nvs_flash.h"
+#include "orientation.h"
 #include "ota_manager.h"
 #include "power_service.h"
 #include "print_service.h"
@@ -79,11 +80,7 @@ void app_main(void)
     }
 
     bsp_display_lock(0);
-#if CONFIG_APP_DISPLAY_ROTATION_270
-    bsp_display_rotate(display, LV_DISPLAY_ROTATION_270);
-#else
-    bsp_display_rotate(display, LV_DISPLAY_ROTATION_90);
-#endif
+    orientation_init(display);
     bsp_display_unlock();
 
     time_service_init();
