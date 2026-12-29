@@ -566,6 +566,7 @@ static void open_input_modal(i18n_str_t title, const char *initial, bool new_fol
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_event_cb(keyboard, input_keyboard_event, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(keyboard, input_keyboard_event, LV_EVENT_CANCEL, NULL);
+    ui_keyboard_bind(keyboard, s_input_textarea);
 }
 
 static void delete_confirm_clicked(lv_event_t *event)

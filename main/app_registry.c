@@ -4,12 +4,14 @@
 
 #include "app_alarm.h"
 #include "app_calc.h"
+#include "app_calendar.h"
 #include "app_camera.h"
 #include "app_draw.h"
 #include "app_editor.h"
 #include "app_files.h"
 #include "app_home.h"
 #include "app_media.h"
+#include "app_notes.h"
 #include "app_print.h"
 #include "app_remote.h"
 #include "app_settings_ui.h"
@@ -136,6 +138,27 @@ static const app_descriptor_t s_apps[] = {
         .default_shortcut = true,
         .create = app_camera_create,
         .close = app_camera_close,
+    },
+    {
+        .id = APP_ID_CALENDAR,
+        .title = STR_APP_CALENDAR,
+        .icon = LV_SYMBOL_LIST,
+        .color = 0x0ea5e9,
+        .show_in_home = true,
+        .default_shortcut = true,
+        .create = app_calendar_create,
+        .tick = app_calendar_tick,
+        .close = app_calendar_close,
+    },
+    {
+        .id = APP_ID_NOTES,
+        .title = STR_APP_NOTES,
+        .icon = LV_SYMBOL_FILE,
+        .color = 0xeab308,
+        .show_in_home = true,
+        .default_shortcut = true,
+        .create = app_notes_create,
+        .close = app_notes_close,
     },
 };
 

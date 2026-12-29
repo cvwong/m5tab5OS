@@ -120,6 +120,7 @@ static void prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_event_cb(keyboard, keyboard_event, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(keyboard, keyboard_event, LV_EVENT_CANCEL, NULL);
+    ui_keyboard_bind(keyboard, s_textarea);
 }
 
 void ui_prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb_t save_cb,

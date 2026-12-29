@@ -1,8 +1,24 @@
 #include "ui_kit.h"
 
 #include <string.h>
+#include <strings.h>
 
+#include "esp_log.h"
+#include "keyboard_service.h"
+#include "standby.h"
 #include "theme.h"
+
+#define TAG "ui_kit"
+#define UI_KEYBOARD_TRACK_MAX 8
+
+static lv_obj_t *s_active_textarea;
+static lv_obj_t *s_active_keyboard;
+static lv_timer_t *s_physical_keyboard_timer;
+static lv_obj_t *s_keyboards[UI_KEYBOARD_TRACK_MAX];
+static bool s_physical_was_connected;
+
+static void keyboard_textarea_clicked(lv_event_t *event);
+static void keyboard_textarea_deleted(lv_event_t *event);
 
 static void label_setup(lv_obj_t *label, const lv_font_t *font, uint32_t color)
 {
@@ -288,6 +304,9 @@ void ui_style_textarea(lv_obj_t *object)
                                  LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_set_style_pad_left(object, -1, LV_PART_CURSOR | LV_STATE_FOCUSED);
     lv_obj_set_style_anim_duration(object, 400, LV_PART_CURSOR | LV_STATE_FOCUSED);
+
+    lv_obj_add_event_cb(object, keyboard_textarea_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(object, keyboard_textarea_deleted, LV_EVENT_DELETE, NULL);
 }
 
 /*
@@ -396,6 +415,87 @@ void ui_style_keyboard(lv_obj_t *object)
                         keyboard_ctrl_special);
 }
 
+static bool object_has_event_cb(lv_obj_t *object, lv_event_cb_t callback)
+{
+    uint32_t count = lv_obj_get_event_count(object);
+    for (uint32_t i = 0; i < count; ++i) {
+        lv_event_dsc_t *descriptor = lv_obj_get_event_dsc(object, i);
+        if (descriptor != NULL && lv_event_dsc_get_cb(descriptor) == callback) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void keyboard_textarea_clicked(lv_event_t *event)
+{
+    lv_obj_t *textarea = (lv_obj_t *)lv_event_get_current_target(event);
+    if (textarea == NULL || !lv_obj_is_click_focusable(textarea)) {
+        return;
+    }
+    s_active_textarea = textarea;
+}
+
+static void keyboard_textarea_deleted(lv_event_t *event)
+{
+    lv_obj_t *textarea = (lv_obj_t *)lv_event_get_current_target(event);
+    if (s_active_textarea == textarea) {
+        s_active_textarea = NULL;
+    }
+}
+
+static void keyboard_track(lv_obj_t *keyboard)
+{
+    for (int i = 0; i < UI_KEYBOARD_TRACK_MAX; ++i) {
+        if (s_keyboards[i] == keyboard) {
+            return;
+        }
+    }
+    for (int i = 0; i < UI_KEYBOARD_TRACK_MAX; ++i) {
+        if (s_keyboards[i] == NULL) {
+            s_keyboards[i] = keyboard;
+            return;
+        }
+    }
+    ESP_LOGW(TAG, "Too many on-screen keyboards to track");
+}
+
+static void keyboard_untrack(lv_obj_t *keyboard)
+{
+    for (int i = 0; i < UI_KEYBOARD_TRACK_MAX; ++i) {
+        if (s_keyboards[i] == keyboard) {
+            s_keyboards[i] = NULL;
+        }
+    }
+    if (s_active_keyboard == keyboard) {
+        s_active_keyboard = NULL;
+    }
+}
+
+static void keyboard_object_deleted(lv_event_t *event)
+{
+    lv_obj_t *keyboard = (lv_obj_t *)lv_event_get_current_target(event);
+    keyboard_untrack(keyboard);
+}
+
+void ui_keyboard_bind(lv_obj_t *keyboard, lv_obj_t *textarea)
+{
+    if (keyboard == NULL) {
+        return;
+    }
+    if (!object_has_event_cb(keyboard, keyboard_object_deleted)) {
+        lv_obj_add_event_cb(keyboard, keyboard_object_deleted, LV_EVENT_DELETE, NULL);
+    }
+    keyboard_track(keyboard);
+    s_active_keyboard = keyboard;
+    if (textarea != NULL) {
+        s_active_textarea = textarea;
+    }
+    if (keyboard_service_connected()) {
+        lv_obj_set_hidden(keyboard, true);
+    }
+}
+
 void ui_keyboard_hide(lv_obj_t *keyboard)
 {
     if (keyboard == NULL) {
@@ -414,6 +514,117 @@ void ui_keyboard_show(lv_obj_t *keyboard, lv_obj_t *textarea)
         lv_obj_add_state(textarea, LV_STATE_FOCUSED);
         lv_keyboard_set_textarea(keyboard, textarea);
     }
+    ui_keyboard_bind(keyboard, textarea);
+    if (keyboard_service_connected()) {
+        lv_obj_set_hidden(keyboard, true);
+        return;
+    }
     lv_obj_move_foreground(keyboard);
     lv_obj_invalidate(keyboard);
+}
+
+static bool physical_key_is(const char *text, const char *name)
+{
+    return text != NULL && strcasecmp(text, name) == 0;
+}
+
+static void physical_key_apply(const keyboard_event_t *event)
+{
+    lv_obj_t *textarea = s_active_textarea;
+    if (textarea == NULL || event == NULL) {
+        return;
+    }
+    if (event->modifier & (KEYBOARD_MODIFIER_CTRL | KEYBOARD_MODIFIER_ALT)) {
+        return;
+    }
+
+    if (physical_key_is(event->text, "backspace")) {
+        lv_textarea_delete_char(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "del")) {
+        lv_textarea_delete_char_forward(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "left")) {
+        lv_textarea_cursor_left(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "right")) {
+        lv_textarea_cursor_right(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "up")) {
+        lv_textarea_cursor_up(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "down")) {
+        lv_textarea_cursor_down(textarea);
+        return;
+    }
+    if (physical_key_is(event->text, "enter")) {
+        if (lv_textarea_get_one_line(textarea)) {
+            if (s_active_keyboard != NULL) {
+                lv_obj_send_event(s_active_keyboard, LV_EVENT_READY, NULL);
+            }
+        } else {
+            lv_textarea_add_char(textarea, '\n');
+        }
+        return;
+    }
+    if (physical_key_is(event->text, "esc")) {
+        if (s_active_keyboard != NULL) {
+            lv_obj_send_event(s_active_keyboard, LV_EVENT_CANCEL, NULL);
+        }
+        return;
+    }
+    if (physical_key_is(event->text, "tab")) {
+        return;
+    }
+    if (event->text[0] != '\0' && event->text[1] == '\0') {
+        lv_textarea_add_char(textarea, (uint32_t)(unsigned char)event->text[0]);
+    }
+}
+
+static void physical_keyboard_timer(lv_timer_t *timer)
+{
+    (void)timer;
+
+    bool connected = keyboard_service_connected();
+    if (connected != s_physical_was_connected) {
+        s_physical_was_connected = connected;
+        if (connected) {
+            for (int i = 0; i < UI_KEYBOARD_TRACK_MAX; ++i) {
+                if (s_keyboards[i] != NULL) {
+                    lv_obj_set_hidden(s_keyboards[i], true);
+                }
+            }
+        } else if (s_active_keyboard != NULL && s_active_textarea != NULL) {
+            lv_obj_add_state(s_active_textarea, LV_STATE_FOCUSED);
+            lv_keyboard_set_textarea(s_active_keyboard, s_active_textarea);
+            lv_obj_set_hidden(s_active_keyboard, false);
+            lv_obj_move_foreground(s_active_keyboard);
+            lv_obj_invalidate(s_active_keyboard);
+        }
+    }
+
+    keyboard_event_t event;
+    while (keyboard_service_take_event(&event)) {
+        if (standby_physical_activity()) {
+            continue;
+        }
+        physical_key_apply(&event);
+    }
+}
+
+void ui_keyboard_input_init(void)
+{
+    if (s_physical_keyboard_timer != NULL) {
+        return;
+    }
+    s_physical_was_connected = keyboard_service_connected();
+    s_physical_keyboard_timer = lv_timer_create(physical_keyboard_timer, 10, NULL);
+    if (s_physical_keyboard_timer == NULL) {
+        ESP_LOGW(TAG, "Could not create the physical keyboard timer");
+    }
 }

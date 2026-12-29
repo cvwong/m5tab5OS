@@ -55,3 +55,14 @@ void ui_style_keyboard(lv_obj_t *object);
 void ui_keyboard_hide(lv_obj_t *keyboard);
 /** Show the on-screen keyboard and focus it on a textarea. */
 void ui_keyboard_show(lv_obj_t *keyboard, lv_obj_t *textarea);
+
+/** Bind a keyboard to the textarea that should receive physical key events. */
+void ui_keyboard_bind(lv_obj_t *keyboard, lv_obj_t *textarea);
+
+/**
+ * @brief Create the timer that applies queued physical-keyboard events.
+ *
+ * Call with the display lock held.  The physical keyboard itself is polled by
+ * keyboard_service.c, so it can be connected after boot.
+ */
+void ui_keyboard_input_init(void);

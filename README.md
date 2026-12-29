@@ -5,12 +5,21 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.9 implements the full suite described below. It builds with
+Version 2.1.0 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.1.0** — Adds support for the optional **Keyboard for Tab5** (M5Stack
+  A164) on Ext.Port1: I2C address 0x6D, hotplug detection, a top-bar keyboard
+  icon, and typing into the active text field. The on-screen keyboard is
+  hidden while the hardware keyboard is attached and returns for the active
+  field when it is removed. Physical-key activity resets the idle standby
+  timer, and a key wakes the screen. Also adds a **Calendar** app with a
+  month grid, today highlight, month navigation, and a Back-to-this-month
+  button, and **Sticky notes** with up to 12 pastel notes, color swatches,
+  add/edit/delete, and persistence in the internal SPIFFS partition.
 - **2.0.9** — Adds **idle standby**: after the selected inactivity timeout
   the display backlight turns off, and the first touch wakes the screen. The
   wake tap is caught by a full-screen layer so it does not press the UI
@@ -113,6 +122,8 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 | **Share** | Starts an authenticated HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. Sign in with the username and random password shown in the app. |
 | **Calculator** | Recursive-descent expression evaluator with the usual arithmetic, parentheses, and power operations. |
 | **Alarm** | Four persistent daily alarms, audible ringing through the speaker, and a 5-minute auto-stop safety limit. |
+| **Calendar** | Month grid with today highlight, previous/next month, a Back-to-this-month button, and the current date; English weeks start on Sunday, Chinese weeks on Monday. |
+| **Sticky notes** | Up to 12 pastel notes in a 4×3 board with six color swatches, add/edit/delete, and persistence in internal SPIFFS (256 characters per note). |
 | **Settings** | Wi-Fi setup, date & time (RTC, NTP, UTC offset), dark/light themes, four accent colors, brightness, standby timeout, interface orientation, language, sidebar visibility, per-app shortcut switches, OTA controls, storage status, and About. |
 
 Shell features:
@@ -124,8 +135,13 @@ Shell features:
   check, and per-app shortcut sidebar.
 - Built-in camera preview, JPEG capture to the TF card, and an in-app photo
   viewer with previous/next navigation.
+- Optional M5Stack Keyboard for Tab5 support: I2C on Ext.Port1, hotplug
+  detection, a top-bar keyboard icon, and automatic suppression of the
+  on-screen keyboard while the hardware keyboard is attached. Removing the
+  hardware keyboard returns the on-screen keyboard for the active field.
 - Idle standby turns the display backlight off after a configurable timeout
-  (5 s, 10 s, 30 s, 1 min, or Never); any touch wakes the screen.
+  (5 s, 10 s, 30 s, 1 min, or Never); any touch or physical key press wakes
+  the screen, and physical-key activity resets the idle timer.
 - Runtime landscape orientation setting (**Normal / 180°**) flips the whole
   interface and camera image by 180°.
 - RX8130 battery-backed clock with RTC restore at boot, NTP sync, and a
@@ -171,6 +187,10 @@ Shell features:
   firmware. The Camera app's photo capture and photo viewer use this card.
 - The built-in SC202CS (also sold as SC2356) 2 MP MIPI-CSI camera is used by
   the Camera app; no extra camera hardware is required.
+- Optional **Keyboard for Tab5** (M5Stack SKU A164) attached to Ext.Port1.
+  Tab5OS enables the accessory's 5 V rail and polls its I2C address 0x6D for
+  Character-mode key reports. It is not required; the on-screen keyboard
+  remains available when it is not connected.
 - A USB-C data cable for flashing.
 - Optional hardware for the printer and remote features:
   - A network printer that accepts IPP jobs with `application/pdf` or
@@ -206,12 +226,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.9.bin`](dist/m5tab5os-v2.0.9.bin). It is flashed at
+[`dist/m5tab5os-v2.1.0.bin`](dist/m5tab5os-v2.1.0.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.9.bin
+  write_flash 0x0 dist/m5tab5os-v2.1.0.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -221,18 +241,19 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.9-app.bin`](dist/m5tab5os-v2.0.9-app.bin). This is the
+[`dist/m5tab5os-v2.1.0-app.bin`](dist/m5tab5os-v2.1.0-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.9 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.1.0 files are:
 
 ```text
-7da04b46090b51129c1a09424878511300e52204feb69ac737ec883b6715f86f  m5tab5os-v2.0.9.bin
-c87d54484712ae75ba1ee13138ad58471588262ea425cfd30a844c2f314245e9  m5tab5os-v2.0.9-app.bin
+74bbb9b78c9d429428b2fc10ddb5c02d8eeba1e0931de1b06fcc432426db661f  m5tab5os-v2.1.0.bin
+943dda1fca38777332f690e0a68db5c0da80cac81f9ea59f84c0a6279d607621  m5tab5os-v2.1.0-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
+The `v2.1.0` tag contains this build.
 
 ## Configuration
 
@@ -342,6 +363,49 @@ chained to a CA in the ESP-IDF bundle.
 - Switching away from the editor with the shell's Home/sidebar controls can
   discard unsaved changes; there is no global close guard outside the
   editor's own New/Open prompts.
+
+### Calendar
+
+- Shows a Gregorian month grid, highlights today, dims weekends and
+  adjacent-month days, and provides previous/next month plus **Back to this
+  month**.
+- English UI weeks start on Sunday; Simplified Chinese weeks start on Monday.
+- The current date is shown above the grid.
+- It does not include events, reminders, lunar dates, or the reference
+  project's separate Chinese almanac (老黄历) page.
+
+### Sticky notes
+
+- The board holds up to 12 notes in a 4×3 grid. Each note has one of six pastel
+  colors; tap a note to edit its text and color.
+- **Done** saves and closes the editor; an empty note is removed instead.
+  **Delete** removes the note immediately.
+- Notes are limited to 256 characters and are stored in the internal
+  `storage` SPIFFS partition at `/spiffs/notes.dat`, so they survive reboot
+  without a TF card. They are not exposed through Share or the Files app.
+- The editor uses the shared on-screen keyboard; the Keyboard for Tab5, when
+  connected, hides it and types into the note text area instead.
+
+### Keyboard for Tab5
+
+- The official M5Stack Keyboard for Tab5 (SKU A164) connects to Ext.Port1:
+  SDA G0, SCL G1, INT G50, I2C address 0x6D. Tab5OS enables the port's 5 V rail
+  and polls the keyboard's Character-mode event queue; the INT pin is not
+  used.
+- The top bar shows a keyboard icon while the accessory is connected. Key
+  presses are routed to the active text field in prompts, Files, the Remote
+  form, the Editor, and Sticky notes.
+- Printable keys, Backspace, Del, Enter, Esc, and the arrow keys are mapped.
+  In one-line fields, Enter acts as the on-screen keyboard's OK key; in the
+  Editor and Sticky notes it inserts a newline. Esc hides the on-screen
+  keyboard. The keyboard's Aa and Sym keys are handled by its own firmware.
+- While the hardware keyboard is attached, on-screen keyboards are suppressed;
+  when it is removed, the on-screen keyboard returns for the active field.
+- Ctrl/Alt shortcuts, Tab, and holding a key for auto-repeat are not
+  implemented. Physical-key activity resets the idle standby timer and the
+  first key wakes the screen.
+- The on-screen keyboard remains the fallback when the hardware keyboard is
+  not attached.
 
 ### Drawing
 
@@ -498,15 +562,15 @@ chained to a CA in the ESP-IDF bundle.
 ```text
 .
 ├── CMakeLists.txt
-├── partitions.csv              # 2 × 7 MB OTA slots + NVS + SPIFFS
+├── partitions.csv              # 2 × 7 MB OTA slots + NVS + SPIFFS (sticky notes)
 ├── sdkconfig.defaults
 ├── dependencies.lock
 ├── README.md
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.9.bin
-│   ├── m5tab5os-v2.0.9-app.bin
+│   ├── m5tab5os-v2.1.0.bin
+│   ├── m5tab5os-v2.1.0-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -520,6 +584,10 @@ chained to a CA in the ESP-IDF bundle.
     ├── app_camera.c            # camera preview/capture and Photos viewer
     ├── camera_service.c        # MIPI-CSI capture, PPA, JPEG save
     ├── photo_viewer.c          # in-app photo viewer overlay
+    ├── app_calendar.c          # month calendar
+    ├── app_notes.c             # sticky notes board/editor
+    ├── keyboard_service.c      # Keyboard for Tab5 I2C polling
+    ├── notes_storage.c         # SPIFFS notes persistence
     ├── app_remote.c            # SSH/SFTP UI
     ├── app_print.c             # print UI
     ├── app_share.c             # sharing UI
@@ -579,19 +647,29 @@ Key implementation notes:
   buffer at the requested 0.8 ratio. The photo viewer uses the hardware JPEG
   decoder with the display's RGB565 byte order and an exact software
   downscale.
+- The Calendar app is a native LVGL month grid; the week starts on Sunday in
+  English and Monday in Simplified Chinese.
+- Sticky Notes stores up to 12 notes of 256 characters in the `storage`
+  SPIFFS partition (`/spiffs/notes.dat`). The partition is mounted at boot and
+  formatted once if it has never been mounted.
+- The Keyboard for Tab5 service uses the free I2C controller (controller 0;
+  the BSP's internal bus is controller 1) with SDA G0 and SCL G1, address
+  0x6D. It enables Ext.Port1 5 V through the board I/O expander and polls the
+  Character-mode queue.
 - The clock uses the RX8130 RTC; the battery monitor uses the INA226. Battery
   charging is enabled through the board's power expander. The timezone offset
   persists in NVS.
 - The Share server uses HTTP Basic Auth; the random password is generated each
   time sharing starts.
-- The on-screen QWERTY keyboard maps live in `ui_kit.c`.
+- The on-screen QWERTY keyboard maps and the physical-keyboard on-screen
+  visibility policy live in `ui_kit.c`.
 - SSH uses the BSD-3-Clause `skuodi/libssh2_esp` component. No Tab5OS source
   code is used; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x2786b0` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x2825d0` bytes), leaving 64% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -693,6 +771,14 @@ light-theme caret colour, so the caret was dark-on-dark in the default dark
 theme. It now uses the app's text colour with the usual 400 ms blink; the
 operator confirmed the caret is visible while typing.
 
+The 2.1.0 image adds the optional Keyboard for Tab5, the Calendar app, and
+Sticky Notes. On the bring-up unit the build reported `App version: 2.1.0`,
+the serial log recorded `tab5_keyboard: Tab5 keyboard detected at 0x6d
+(firmware 0x01)`, and the notes partition mounted
+(`Partition size: total: 1799921, used: 502`). The Calendar and Sticky Notes
+apps are native LVGL implementations based on the reference month calendar
+and 4×3 note board. The operator requested this release as version 2.1.0.
+
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
 builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
@@ -732,3 +818,8 @@ The feature set was informed by the public documentation and UI of
 [Tab5OS](https://github.com/Belekos/Tab5OS). Tab5OS does not declare a general
 license for its original code. This repository is an independent
 implementation and contains no Tab5OS source code.
+
+The Calendar and Sticky Notes apps were inspired by the month calendar and
+notes pages of
+[tab5-web-display](https://github.com/yejun/tab5-web-display); no source code
+from that project is included.

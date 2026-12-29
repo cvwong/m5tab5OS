@@ -4,11 +4,13 @@ idf_component_register(
         "app_main.c"
         "app_alarm.c"
         "app_calc.c"
+        "app_calendar.c"
         "app_camera.c"
         "app_draw.c"
         "app_editor.c"
         "app_files.c"
         "app_media.c"
+        "app_notes.c"
         "app_print.c"
         "app_remote.c"
         "audio_player.c"
@@ -21,6 +23,8 @@ idf_component_register(
         "camera_service.c"
         "hosted_init.c"
         "i18n.c"
+        "keyboard_service.c"
+        "notes_storage.c"
         "orientation.c"
         "ota_manager.c"
         "photo_viewer.c"
@@ -56,6 +60,7 @@ idf_component_register(
         mbedtls
         m5stack_tab5
         nvs_flash
+        spiffs
         json
         espressif__esp_video
 )

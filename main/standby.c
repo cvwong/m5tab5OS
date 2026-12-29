@@ -161,3 +161,19 @@ uint16_t standby_get_timeout_seconds(void)
 {
     return s_timeout_seconds;
 }
+
+bool standby_physical_activity(void)
+{
+    if (!s_initialized) {
+        return false;
+    }
+    bool was_sleeping = s_sleeping;
+    s_last_activity = lv_tick_get();
+    if (s_sleeping) {
+        standby_wake();
+        if (s_overlay != NULL) {
+            lv_obj_set_hidden(s_overlay, true);
+        }
+    }
+    return was_sleeping;
+}

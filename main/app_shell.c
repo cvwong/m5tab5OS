@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "i18n.h"
+#include "keyboard_service.h"
 #include "power_service.h"
 #include "share_service.h"
 #include "storage.h"
@@ -35,6 +36,7 @@ static lv_obj_t *s_clock;
 static lv_obj_t *s_sd_icon;
 static lv_obj_t *s_usb_icon;
 static lv_obj_t *s_wifi_icon;
+static lv_obj_t *s_keyboard_icon;
 static lv_obj_t *s_battery_icon;
 static lv_obj_t *s_battery_label;
 
@@ -220,6 +222,8 @@ static void create_top_bar(void)
                           LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(status, 12, LV_PART_MAIN);
 
+    s_keyboard_icon = ui_icon(status, LV_SYMBOL_KEYBOARD, 28, theme->muted);
+    lv_obj_set_hidden(s_keyboard_icon, true);
     s_sd_icon = ui_icon(status, LV_SYMBOL_SD_CARD, 28, theme->muted);
     s_usb_icon = ui_icon(status, LV_SYMBOL_USB, 28, theme->muted);
     s_wifi_icon = ui_icon(status, LV_SYMBOL_WIFI, 28, theme->muted);
@@ -462,6 +466,7 @@ static void shell_rebuild_now(void)
     s_sd_icon = NULL;
     s_usb_icon = NULL;
     s_wifi_icon = NULL;
+    s_keyboard_icon = NULL;
     s_wifi_overlay = NULL;
     s_wifi_ssid = NULL;
     s_wifi_pop = NULL;
@@ -671,6 +676,15 @@ static void shell_tick_cb(lv_timer_t *timer)
             lv_color_hex(storage_usb_mounted() ? theme_palette()->success
                                                : theme_palette()->muted),
             LV_PART_MAIN);
+    }
+    if (s_keyboard_icon != NULL) {
+        bool keyboard_connected = keyboard_service_connected();
+        lv_obj_set_hidden(s_keyboard_icon, !keyboard_connected);
+        if (keyboard_connected) {
+            lv_obj_set_style_text_color(s_keyboard_icon,
+                                        lv_color_hex(theme_palette()->success),
+                                        LV_PART_MAIN);
+        }
     }
 
     if (wifi.state == WIFI_MGR_STATE_PROVISIONING) {

@@ -11,7 +11,9 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "i18n.h"
+#include "keyboard_service.h"
 #include "nvs_flash.h"
+#include "notes_storage.h"
 #include "orientation.h"
 #include "ota_manager.h"
 #include "power_service.h"
@@ -20,6 +22,7 @@
 #include "storage.h"
 #include "theme.h"
 #include "time_service.h"
+#include "ui_kit.h"
 #include "usb_printer.h"
 #include "wifi_manager.h"
 
@@ -92,6 +95,9 @@ void app_main(void)
     theme_init();
     alarm_service_init();
     storage_init();
+    if (notes_storage_init() != ESP_OK) {
+        ESP_LOGW(TAG, "Sticky-note storage unavailable");
+    }
     if (!usb_printer_init()) {
         ESP_LOGW(TAG, "USB printer support initialization failed");
     }
@@ -106,9 +112,14 @@ void app_main(void)
         ESP_LOGW(TAG, "OTA manager initialization failed");
     }
 
+    if (keyboard_service_start() != ESP_OK) {
+        ESP_LOGW(TAG, "Tab5 keyboard service unavailable");
+    }
+
     bsp_display_lock(0);
     app_shell_init();
     standby_init();
+    ui_keyboard_input_init();
     bsp_display_unlock();
 
     err = bsp_display_brightness_set(brightness);

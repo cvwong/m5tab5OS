@@ -24,7 +24,6 @@ typedef enum {
 static char s_path[EDITOR_PATH_MAX];
 static bool s_dirty;
 static bool s_loading;
-static bool s_keyboard_visible;
 
 static lv_obj_t *s_textarea;
 static lv_obj_t *s_status;
@@ -264,26 +263,24 @@ static void keyboard_event(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
-        s_keyboard_visible = false;
-        lv_obj_set_hidden(s_keyboard, true);
+        ui_keyboard_hide(s_keyboard);
     }
 }
 
 static void keyboard_toggle_clicked(lv_event_t *event)
 {
     (void)event;
-    s_keyboard_visible = !s_keyboard_visible;
-    lv_obj_set_hidden(s_keyboard, !s_keyboard_visible);
-    if (s_keyboard_visible) {
+    if (lv_obj_is_hidden(s_keyboard)) {
         ui_keyboard_show(s_keyboard, s_textarea);
+    } else {
+        ui_keyboard_hide(s_keyboard);
     }
 }
 
 static void textarea_clicked(lv_event_t *event)
 {
     (void)event;
-    if (!s_keyboard_visible) {
-        s_keyboard_visible = true;
+    if (lv_obj_is_hidden(s_keyboard)) {
         ui_keyboard_show(s_keyboard, s_textarea);
     }
 }
@@ -360,7 +357,6 @@ lv_obj_t *app_editor_create(lv_obj_t *parent)
     s_textarea = NULL;
     s_status = NULL;
     s_keyboard = NULL;
-    s_keyboard_visible = true;
 
     lv_obj_t *root = lv_obj_create(parent);
     ui_apply_screen(root);
@@ -409,6 +405,7 @@ lv_obj_t *app_editor_create(lv_obj_t *parent)
     lv_keyboard_set_mode(s_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_event_cb(s_keyboard, keyboard_event, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_keyboard, keyboard_event, LV_EVENT_CANCEL, NULL);
+    ui_keyboard_bind(s_keyboard, s_textarea);
 
     const char *launch_arg = app_shell_launch_arg();
     s_path[0] = '\0';
