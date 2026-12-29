@@ -362,3 +362,25 @@ void ui_style_keyboard(lv_obj_t *object)
     lv_keyboard_set_map(object, LV_KEYBOARD_MODE_SPECIAL, keyboard_map_special,
                         keyboard_ctrl_special);
 }
+
+void ui_keyboard_hide(lv_obj_t *keyboard)
+{
+    if (keyboard == NULL) {
+        return;
+    }
+    lv_obj_set_hidden(keyboard, true);
+}
+
+void ui_keyboard_show(lv_obj_t *keyboard, lv_obj_t *textarea)
+{
+    if (keyboard == NULL) {
+        return;
+    }
+    lv_obj_set_hidden(keyboard, false);
+    if (textarea != NULL) {
+        lv_obj_add_state(textarea, LV_STATE_FOCUSED);
+        lv_keyboard_set_textarea(keyboard, textarea);
+    }
+    lv_obj_move_foreground(keyboard);
+    lv_obj_invalidate(keyboard);
+}

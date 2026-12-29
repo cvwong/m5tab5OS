@@ -275,8 +275,16 @@ static void keyboard_toggle_clicked(lv_event_t *event)
     s_keyboard_visible = !s_keyboard_visible;
     lv_obj_set_hidden(s_keyboard, !s_keyboard_visible);
     if (s_keyboard_visible) {
-        lv_keyboard_set_textarea(s_keyboard, s_textarea);
-        lv_obj_add_state(s_textarea, LV_STATE_FOCUSED);
+        ui_keyboard_show(s_keyboard, s_textarea);
+    }
+}
+
+static void textarea_clicked(lv_event_t *event)
+{
+    (void)event;
+    if (!s_keyboard_visible) {
+        s_keyboard_visible = true;
+        ui_keyboard_show(s_keyboard, s_textarea);
     }
 }
 
@@ -390,6 +398,7 @@ lv_obj_t *app_editor_create(lv_obj_t *parent)
     lv_obj_set_flex_grow(s_textarea, 1);
     lv_obj_set_style_pad_all(s_textarea, 12, LV_PART_MAIN);
     lv_obj_add_event_cb(s_textarea, text_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_textarea, textarea_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_add_state(s_textarea, LV_STATE_FOCUSED);
     apply_editor_font();
 

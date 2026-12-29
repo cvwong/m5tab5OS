@@ -83,6 +83,7 @@ static int s_preview_ready = -1;
 static int s_preview_pending = -1;
 static int s_preview_displayed = -1;
 static uint32_t s_preview_sequence;
+static volatile bool s_preview_paused;
 
 static bool s_capture_pending;
 static bool s_capture_busy;
@@ -955,12 +956,14 @@ static void camera_task(void *arg)
         }
 
         bool capture = false;
+        bool preview_paused = false;
         camera_lock();
         if (s_capture_pending && !s_capture_busy) {
             s_capture_pending = false;
             s_capture_busy = true;
             capture = true;
         }
+        preview_paused = s_preview_paused;
         camera_unlock();
 
         if (capture) {
@@ -977,7 +980,7 @@ static void camera_task(void *arg)
             }
             s_capture_result_ready = true;
             camera_unlock();
-        } else {
+        } else if (!preview_paused) {
             camera_produce_preview(&camera, ppa, preview, camera.buffers[buffer.index]);
         }
 
@@ -1049,6 +1052,7 @@ esp_err_t camera_service_start(void)
     s_preview_pending = -1;
     s_preview_displayed = -1;
     s_preview_sequence = 0;
+    s_preview_paused = false;
     for (int i = 0; i < CAMERA_PREVIEW_BUFFER_COUNT; ++i) {
         s_preview_buf[i] = NULL;
     }
@@ -1097,6 +1101,7 @@ void camera_service_stop(void)
     s_state = CAMERA_SERVICE_STATE_IDLE;
     s_capture_pending = false;
     s_capture_busy = false;
+    s_preview_paused = false;
     camera_unlock();
 }
 
@@ -1143,6 +1148,16 @@ void camera_service_preview_commit(void)
         s_preview_displayed = s_preview_pending;
         s_preview_pending = -1;
     }
+    camera_unlock();
+}
+
+void camera_service_set_preview_paused(bool paused)
+{
+    if (s_lock == NULL) {
+        return;
+    }
+    camera_lock();
+    s_preview_paused = paused;
     camera_unlock();
 }
 

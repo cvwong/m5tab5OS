@@ -54,6 +54,7 @@ static lv_obj_t *s_modal;
 static lv_obj_t *s_modal_error;
 static bool s_input_is_new_folder;
 static lv_obj_t *s_input_textarea;
+static lv_obj_t *s_input_keyboard;
 
 static char s_selected_path[FILE_PATH_MAX];
 static char s_selected_name[FILE_NAME_MAX];
@@ -124,6 +125,7 @@ static void close_modal(void)
     }
     s_modal_error = NULL;
     s_input_textarea = NULL;
+    s_input_keyboard = NULL;
 }
 
 static bool make_path(const char *name, char *out, size_t out_size)
@@ -496,8 +498,14 @@ static void input_keyboard_event(lv_event_t *event)
     if (code == LV_EVENT_READY) {
         save_input();
     } else if (code == LV_EVENT_CANCEL) {
-        close_modal();
+        ui_keyboard_hide(s_input_keyboard);
     }
+}
+
+static void input_keyboard_show_clicked(lv_event_t *event)
+{
+    (void)event;
+    ui_keyboard_show(s_input_keyboard, s_input_textarea);
 }
 
 static void input_save_clicked(lv_event_t *event)
@@ -532,6 +540,7 @@ static void open_input_modal(i18n_str_t title, const char *initial, bool new_fol
     lv_obj_set_size(s_input_textarea, 780, 56);
     lv_obj_set_pos(s_input_textarea, 30, 64);
     lv_obj_set_style_text_font(s_input_textarea, ui_font(20), LV_PART_MAIN);
+    lv_obj_add_event_cb(s_input_textarea, input_keyboard_show_clicked, LV_EVENT_CLICKED, NULL);
 
     s_modal_error = ui_label(panel, "", 14, theme_palette()->danger);
     lv_obj_set_pos(s_modal_error, 30, 128);
@@ -543,8 +552,13 @@ static void open_input_modal(i18n_str_t title, const char *initial, bool new_fol
     lv_obj_t *save = ui_button_i18n(panel, STR_SAVE, 170, 48, UI_BUTTON_PRIMARY,
                                     input_save_clicked, NULL);
     lv_obj_set_pos(save, 640, 174);
+    lv_obj_t *keyboard_button =
+        ui_button_icon(panel, LV_SYMBOL_KEYBOARD, 48, 48, UI_BUTTON_SECONDARY,
+                       input_keyboard_show_clicked, NULL);
+    lv_obj_set_pos(keyboard_button, 30, 174);
 
     lv_obj_t *keyboard = lv_keyboard_create(s_modal);
+    s_input_keyboard = keyboard;
     ui_style_keyboard(keyboard);
     lv_obj_set_size(keyboard, LV_PCT(100), 330);
     lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);

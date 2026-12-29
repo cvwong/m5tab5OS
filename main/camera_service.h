@@ -7,8 +7,8 @@
 #include "esp_err.h"
 #include "storage.h"
 
-#define CAMERA_PREVIEW_WIDTH 960
-#define CAMERA_PREVIEW_HEIGHT 540
+#define CAMERA_PREVIEW_WIDTH 1280
+#define CAMERA_PREVIEW_HEIGHT 656
 #define CAMERA_SENSOR_WIDTH 1600
 #define CAMERA_SENSOR_HEIGHT 1200
 #define CAMERA_PHOTO_WIDTH 1600
@@ -36,6 +36,13 @@ camera_service_state_t camera_service_state(void);
  */
 bool camera_service_preview_acquire(const uint8_t **pixels, uint32_t *sequence);
 void camera_service_preview_commit(void);
+
+/**
+ * Pause or resume per-frame preview scaling. The capture task keeps draining
+ * the V4L2 queue, but skips the PPA work while paused so another screen (for
+ * example the photo viewer) gets the CPU and memory bandwidth.
+ */
+void camera_service_set_preview_paused(bool paused);
 
 /** Queue a full-resolution JPEG capture. Returns false when busy or not running. */
 bool camera_service_capture(void);

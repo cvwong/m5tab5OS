@@ -5,12 +5,23 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.7 implements the full suite described below. It builds with
+Version 2.0.8 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.8** — Fixes the on-screen keyboard: its hide key now hides only the
+  keyboard instead of closing the prompt/Files/Remote dialog, and the keyboard
+  can be brought back by tapping the text field or the dialog's keyboard
+  icon. The Editor's text area also reopens its keyboard. The Camera live
+  preview now fills the app's content area (a 1280×656 preview buffer,
+  center-cropped to the app area) with the Take Photo / Photos controls
+  overlaid at the bottom. The Photos viewer fills its 1256×644 area with a
+  center-cropped image, and its Previous/Next buttons use a background
+  prefetch cache and
+  hardware PPA scaling, so adjacent photos switch without a synchronous SD
+  read, decode, or scale.
 - **2.0.7** — Adds a **Photos list** to the Camera app: tap **Photos** to see
   the JPEG files in `/sdcard/Photos` newest first, tap a file to view it, and
   delete from either the list or the viewer with a confirmation. The saved
@@ -74,7 +85,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.7 or later.
+  because of the display-buffer boot crash; use 2.0.8 or later.
 
 ## Applications
 
@@ -84,7 +95,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 | **Editor** | Plain-text/code editor with an on-screen keyboard, New/Open/Save/Save As, dirty tracking, 256 KB file limit, and UTF-8 display (including the built-in CJK fonts). |
 | **Drawing** | 800×450 canvas with three layers, brush, eraser, rectangular selection, line/rectangle/ellipse shapes, raster text, selection flip/rotate/scale/delete, undo/redo, and JPEG export to the TF card. |
 | **Media** | MP3/WAV playback through the ES8388 speaker path with play/pause/stop and volume, plus JPEG image browsing; camera photos are viewed in the Camera app's Photos viewer. |
-| **Camera** | Live preview from the built-in MIPI-CSI camera, 1600×1200 JPEG capture to `/sdcard/Photos`, and a Photos list with select, view, and delete. |
+| **Camera** | Full-area live preview from the built-in MIPI-CSI camera, 1600×1200 JPEG capture to `/sdcard/Photos`, and a Photos list with select, view, instant Previous/Next, and delete. |
 | **Remote** | SSH password authentication with command execution and live console output, and SFTP upload/download. Connection host, user, and port are remembered. |
 | **Print** | Network IPP printing and IPP-over-USB printing. Supports PDF and JPEG documents directly, and converts `.txt` files and the built-in test page to PDF. |
 | **Share** | Starts an authenticated HTTP file server on port 80 so a browser on the same Wi-Fi network can list, download, upload, create folders, and delete TF-card files. Sign in with the username and random password shown in the app. |
@@ -179,12 +190,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.7.bin`](dist/m5tab5os-v2.0.7.bin). It is flashed at
+[`dist/m5tab5os-v2.0.8.bin`](dist/m5tab5os-v2.0.8.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.7.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.8.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -194,15 +205,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.7-app.bin`](dist/m5tab5os-v2.0.7-app.bin). This is the
+[`dist/m5tab5os-v2.0.8-app.bin`](dist/m5tab5os-v2.0.8-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.7 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.8 files are:
 
 ```text
-39b147072ab744360e9b99e1a38ba3152c8bb674a92659e1e0131929edf87a84  m5tab5os-v2.0.7.bin
-d805cda871145851e06ec212d6b0f1c6a465802dd7cd507d4b6a379320f3cf48  m5tab5os-v2.0.7-app.bin
+101af503771bc98161f4c835a86cb2b3b05ff1b1a3b0395b955170a934744da1  m5tab5os-v2.0.8.bin
+6f59ca0f97af37da0cdd6472ad56c78b990baef6beeb2d3b82a43ff0a0ca664b  m5tab5os-v2.0.8-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -350,9 +361,11 @@ chained to a CA in the ESP-IDF bundle.
 ### Camera
 
 - Live preview from the built-in MIPI-CSI camera (SC202CS, also sold as
-  SC2356), scaled to 960×540. The sensor is read through esp_video; the ISP
-  converts its RAW8 output to RGB565 and the PPA handles the scaling. The
-  preview is a 16:9 center crop of the 1600×1200 sensor frame.
+  SC2356) fills the Camera app's content area: the preview pipeline produces
+  1280×656, and the visible image is center-cropped to the current content
+  width/height. The sensor is read through esp_video; the ISP converts its
+  RAW8 output to RGB565 and the PPA handles the scaling. The Take Photo and
+  Photos controls overlay the bottom of the preview.
 - **Take photo** saves the full **1600×1200** sensor frame as a JPEG (quality
   92) to `/sdcard/Photos/` using the hardware JPEG encoder. The filename is
   `IMG_YYYYMMDD_HHMMSS.jpg`. A TF card is required.
@@ -362,6 +375,11 @@ chained to a CA in the ESP-IDF bundle.
   confirmation. Back returns to the list, and Close on the list returns to the
   Camera. The live preview pauses while the list or viewer is open. The Photos
   button no longer goes through Media.
+- The viewer displays each photo at the full 1256×644 area with a centered
+  crop, scaled by the PPA. A small background cache decodes and scales the
+  previous and next photos ahead of time and keeps the photo just left, so
+  Previous/Next normally swaps an already prepared image. The image currently
+  on screen stays visible while a cache miss loads.
 - The hardware JPEG decoder uses the RGB565 byte order expected by the display,
   so photos show the same colours in the viewer and in the saved file. The
   Media JPEG viewer uses the same corrected decoder order.
@@ -468,8 +486,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.7.bin
-│   ├── m5tab5os-v2.0.7-app.bin
+│   ├── m5tab5os-v2.0.8.bin
+│   ├── m5tab5os-v2.0.8-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -552,7 +570,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x276b30` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x277ab0` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -616,6 +634,19 @@ JPEG viewer received the same colour-order correction but was not separately
 confirmed. Close-up and low-light detail remain limited by the 2 MP
 fixed-focus module.
 
+The 2.0.8 image adds the keyboard hide/reopen fix, the full-area Camera
+preview and Photo viewer, the background photo prefetch cache, and PPA photo
+scaling. On the bring-up unit the camera preview ran at 1280×656 and the
+photo viewer filled its 1256×644 area; serial logs confirmed the
+Previous/Next cache path (`Viewer ... cache, total 0 ms`) while prefetch ran
+in the background. The saved stills remained 1600×1200. The right-edge cyan
+streaks visible in phone photos and video of the live view were examined
+frame by frame; they lie on the glossy bezel outside the lit display, near
+the camera lens, and are reflections rather than camera or display output.
+The keyboard hide/reopen path was implemented for prompts, Files, Remote and
+the Editor; the operator's final testing focused on the camera and photo
+viewer.
+
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
 builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
@@ -635,8 +666,9 @@ Phone provisioning through the SoftAP app, printing JPEG/PDF/text file
 contents from the Print app, USB IPP printing, USB mass storage, audio
 playback, OTA, and the interactive editor/drawing/media/print workflows have
 **not** been exercised on hardware. The network test page was exercised on
-the DeskJet 3630 in 2.0.6. Deleting a photo from the Camera Photos list/viewer
-and the Media JPEG viewer's corrected colours were not separately confirmed.
+the DeskJet 3630 in 2.0.6. Deleting a photo from the Camera Photos list/viewer,
+the Media JPEG viewer's corrected colours, and the keyboard hide/reopen path
+in the prompts/Files/Remote were not separately confirmed.
 The Share browser's upload/delete paths and upload toast, the alarm sound,
 the calculator, the larger sliders, the manual Date & time prompts and
 timezone controls, and the battery indicator rendering were implemented and

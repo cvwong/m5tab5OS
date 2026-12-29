@@ -5,6 +5,7 @@
 
 static lv_obj_t *s_overlay;
 static lv_obj_t *s_textarea;
+static lv_obj_t *s_keyboard;
 static lv_obj_t *s_error;
 static ui_prompt_save_cb_t s_save_cb;
 static void *s_user_data;
@@ -16,6 +17,7 @@ void ui_prompt_close(void)
         s_overlay = NULL;
     }
     s_textarea = NULL;
+    s_keyboard = NULL;
     s_error = NULL;
     s_save_cb = NULL;
     s_user_data = NULL;
@@ -52,13 +54,19 @@ static void cancel_clicked(lv_event_t *event)
     ui_prompt_close();
 }
 
+static void keyboard_show_clicked(lv_event_t *event)
+{
+    (void)event;
+    ui_keyboard_show(s_keyboard, s_textarea);
+}
+
 static void keyboard_event(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_READY) {
         save_prompt();
     } else if (code == LV_EVENT_CANCEL) {
-        ui_prompt_close();
+        ui_keyboard_hide(s_keyboard);
     }
 }
 
@@ -86,6 +94,7 @@ static void prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb
     lv_obj_set_pos(s_textarea, 30, 64);
     lv_obj_set_style_text_font(s_textarea, ui_font(20), LV_PART_MAIN);
     lv_textarea_set_password_mode(s_textarea, password);
+    lv_obj_add_event_cb(s_textarea, keyboard_show_clicked, LV_EVENT_CLICKED, NULL);
 
     s_error = ui_label(panel, "", 14, theme->danger);
     lv_obj_set_pos(s_error, 30, 128);
@@ -97,8 +106,13 @@ static void prompt_open(i18n_str_t title, const char *initial, ui_prompt_save_cb
     lv_obj_t *save = ui_button_i18n(panel, save_label, 170, 48, UI_BUTTON_PRIMARY,
                                     save_clicked, NULL);
     lv_obj_set_pos(save, 640, 174);
+    lv_obj_t *keyboard_button =
+        ui_button_icon(panel, LV_SYMBOL_KEYBOARD, 48, 48, UI_BUTTON_SECONDARY,
+                       keyboard_show_clicked, NULL);
+    lv_obj_set_pos(keyboard_button, 30, 174);
 
     lv_obj_t *keyboard = lv_keyboard_create(s_overlay);
+    s_keyboard = keyboard;
     ui_style_keyboard(keyboard);
     lv_obj_set_size(keyboard, LV_PCT(100), 330);
     lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);

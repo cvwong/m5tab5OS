@@ -15,7 +15,8 @@
 
 static lv_obj_t *s_preview;
 static lv_obj_t *s_placeholder;
-static lv_obj_t *s_canvas;
+static lv_obj_t *s_preview_image;
+static lv_image_dsc_t s_preview_descriptor;
 static lv_obj_t *s_status;
 static lv_obj_t *s_capture_button;
 static lv_obj_t *s_photos_button;
@@ -24,6 +25,7 @@ static bool s_first_frame;
 static bool s_failed_shown;
 static bool s_sd_mounted_last;
 static bool s_capture_enabled_last;
+static bool s_viewer_open_last;
 
 static void status_set_text(const char *text, uint32_t color)
 {
@@ -89,9 +91,9 @@ static void show_camera_failed(void)
     }
     s_failed_shown = true;
     const theme_palette_t *theme = theme_palette();
-    if (s_canvas != NULL) {
-        lv_obj_delete(s_canvas);
-        s_canvas = NULL;
+    if (s_preview_image != NULL) {
+        lv_obj_delete(s_preview_image);
+        s_preview_image = NULL;
     }
     if (s_placeholder != NULL) {
         ui_label_set_i18n(s_placeholder, STR_CAMERA_UNAVAILABLE);
@@ -108,7 +110,12 @@ static void show_camera_failed(void)
 static void camera_tick(lv_timer_t *timer)
 {
     (void)timer;
-    if (photo_viewer_is_open()) {
+    bool viewer_open = photo_viewer_is_open();
+    if (viewer_open != s_viewer_open_last) {
+        s_viewer_open_last = viewer_open;
+        camera_service_set_preview_paused(viewer_open);
+    }
+    if (viewer_open) {
         return;
     }
     const theme_palette_t *theme = theme_palette();
@@ -124,18 +131,52 @@ static void camera_tick(lv_timer_t *timer)
         uint32_t sequence = 0;
         if (camera_service_preview_acquire(&pixels, &sequence)) {
             if (pixels != NULL) {
-                if (s_canvas == NULL) {
-                    s_canvas = lv_canvas_create(s_preview);
-                    lv_obj_set_size(s_canvas, CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT);
-                    lv_obj_center(s_canvas);
-                    lv_obj_set_style_radius(s_canvas, 0, LV_PART_MAIN);
+                int32_t preview_width = lv_obj_get_content_width(s_preview);
+                int32_t preview_height = lv_obj_get_content_height(s_preview);
+                uint32_t visible_width =
+                    preview_width > 0 ? (uint32_t)preview_width : CAMERA_PREVIEW_WIDTH;
+                uint32_t visible_height =
+                    preview_height > 0 ? (uint32_t)preview_height : CAMERA_PREVIEW_HEIGHT;
+                if (visible_width > CAMERA_PREVIEW_WIDTH) {
+                    visible_width = CAMERA_PREVIEW_WIDTH;
+                }
+                if (visible_height > CAMERA_PREVIEW_HEIGHT) {
+                    visible_height = CAMERA_PREVIEW_HEIGHT;
+                }
+                if (visible_width == 0) {
+                    visible_width = 1;
+                }
+                if (visible_height == 0) {
+                    visible_height = 1;
+                }
+                uint32_t offset_x = (CAMERA_PREVIEW_WIDTH - visible_width) / 2u;
+                uint32_t offset_y = (CAMERA_PREVIEW_HEIGHT - visible_height) / 2u;
+
+                if (s_preview_image == NULL) {
+                    s_preview_image = lv_image_create(s_preview);
+                    lv_obj_set_style_radius(s_preview_image, 0, LV_PART_MAIN);
+                    /* Keep the controls bar above the live preview. */
+                    lv_obj_move_to_index(s_preview_image, 0);
                     if (s_placeholder != NULL) {
                         lv_obj_set_hidden(s_placeholder, true);
                     }
                 }
-                lv_canvas_set_buffer(s_canvas, (void *)pixels, CAMERA_PREVIEW_WIDTH,
-                                     CAMERA_PREVIEW_HEIGHT, LV_COLOR_FORMAT_RGB565);
-                lv_obj_invalidate(s_canvas);
+                memset(&s_preview_descriptor, 0, sizeof(s_preview_descriptor));
+                s_preview_descriptor.header.magic = LV_IMAGE_HEADER_MAGIC;
+                s_preview_descriptor.header.cf = LV_COLOR_FORMAT_RGB565;
+                s_preview_descriptor.header.w = visible_width;
+                s_preview_descriptor.header.h = visible_height;
+                s_preview_descriptor.header.stride = CAMERA_PREVIEW_WIDTH * 2u;
+                s_preview_descriptor.data_size =
+                    (uint32_t)CAMERA_PREVIEW_WIDTH * CAMERA_PREVIEW_HEIGHT * 2u;
+                s_preview_descriptor.data =
+                    (uint8_t *)pixels +
+                    (size_t)offset_y * CAMERA_PREVIEW_WIDTH * 2u + (size_t)offset_x * 2u;
+                lv_obj_set_size(s_preview_image, (int32_t)visible_width,
+                                (int32_t)visible_height);
+                lv_image_set_src(s_preview_image, &s_preview_descriptor);
+                lv_obj_center(s_preview_image);
+                lv_obj_invalidate(s_preview_image);
             }
             (void)sequence;
             camera_service_preview_commit();
@@ -181,7 +222,7 @@ lv_obj_t *app_camera_create(lv_obj_t *parent)
     const theme_palette_t *theme = theme_palette();
     s_preview = NULL;
     s_placeholder = NULL;
-    s_canvas = NULL;
+    s_preview_image = NULL;
     s_status = NULL;
     s_capture_button = NULL;
     s_photos_button = NULL;
@@ -197,29 +238,32 @@ lv_obj_t *app_camera_create(lv_obj_t *parent)
     lv_obj_set_scrollable(root, false);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
-    lv_obj_set_style_pad_all(root, 16, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(root, 10, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(root, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_color(root, lv_color_hex(theme->bg), LV_PART_MAIN);
 
     s_preview = lv_obj_create(root);
     lv_obj_remove_style_all(s_preview);
-    lv_obj_set_size(s_preview, CAMERA_PREVIEW_WIDTH, CAMERA_PREVIEW_HEIGHT);
+    lv_obj_set_size(s_preview, LV_PCT(100), LV_PCT(100));
     lv_obj_set_scrollable(s_preview, false);
     lv_obj_set_style_bg_color(s_preview, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_preview, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_preview, lv_color_hex(theme->border), LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_preview, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(s_preview, 12, LV_PART_MAIN);
-    lv_obj_set_style_clip_corner(s_preview, true, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_preview, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_preview, 0, LV_PART_MAIN);
 
     s_placeholder = ui_label_i18n(s_preview, STR_CAMERA_OPENING, 24, theme->muted);
     lv_obj_center(s_placeholder);
 
-    lv_obj_t *controls = lv_obj_create(root);
+    lv_obj_t *controls = lv_obj_create(s_preview);
     lv_obj_remove_style_all(controls);
-    lv_obj_set_size(controls, CAMERA_PREVIEW_WIDTH, 56);
+    lv_obj_set_width(controls, LV_PCT(100));
+    lv_obj_set_height(controls, 56);
+    lv_obj_align(controls, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_scrollable(controls, false);
-    lv_obj_set_style_bg_opa(controls, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(controls, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(controls, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(controls, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(controls, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
                           LV_FLEX_ALIGN_CENTER);
@@ -257,9 +301,10 @@ void app_camera_close(void)
         s_timer = NULL;
     }
     photo_viewer_close();
-    if (s_canvas != NULL) {
-        lv_obj_delete(s_canvas);
-        s_canvas = NULL;
+    s_viewer_open_last = false;
+    if (s_preview_image != NULL) {
+        lv_obj_delete(s_preview_image);
+        s_preview_image = NULL;
     }
     camera_service_stop();
     s_preview = NULL;

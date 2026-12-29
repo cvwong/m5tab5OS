@@ -52,6 +52,7 @@ static char s_remote_path[REMOTE_PATH_MAX] = "/";
 
 static void update_remote_ui(void);
 static void update_tabs(void);
+static void form_activate_field(lv_obj_t *field);
 
 static void form_close(void)
 {
@@ -102,7 +103,25 @@ static void form_keyboard_event(lv_event_t *event)
     if (code == LV_EVENT_READY) {
         form_save_values();
     } else if (code == LV_EVENT_CANCEL) {
-        form_close();
+        ui_keyboard_hide(s_form_keyboard);
+    }
+}
+
+static void form_keyboard_show_clicked(lv_event_t *event)
+{
+    (void)event;
+    int selected = -1;
+    for (int i = 0; i < s_form_count; ++i) {
+        if (s_form_fields[i] != NULL && lv_obj_has_state(s_form_fields[i], LV_STATE_FOCUSED)) {
+            selected = i;
+            break;
+        }
+    }
+    if (selected < 0) {
+        selected = 0;
+    }
+    if (s_form_count > 0) {
+        form_activate_field(s_form_fields[selected]);
     }
 }
 
@@ -122,7 +141,7 @@ static void form_activate_field(lv_obj_t *field)
         lv_obj_add_state(field, LV_STATE_FOCUSED);
         lv_obj_set_style_border_color(field, lv_color_hex(theme->accent), LV_PART_MAIN);
         lv_obj_set_style_border_width(field, 2, LV_PART_MAIN);
-        lv_keyboard_set_textarea(s_form_keyboard, field);
+        ui_keyboard_show(s_form_keyboard, field);
     }
 }
 
@@ -189,6 +208,8 @@ static void form_open(i18n_str_t title, i18n_str_t action,
     lv_obj_set_style_pad_column(buttons, 8, LV_PART_MAIN);
     ui_button_i18n(buttons, STR_FILES_CANCEL, 150, 42, UI_BUTTON_SECONDARY,
                    form_cancel_clicked, NULL);
+    ui_button_icon(buttons, LV_SYMBOL_KEYBOARD, 42, 42, UI_BUTTON_SECONDARY,
+                   form_keyboard_show_clicked, NULL);
     ui_button_i18n(buttons, action, 160, 42, UI_BUTTON_PRIMARY, form_save_clicked, NULL);
 
     s_form_keyboard = lv_keyboard_create(s_form_overlay);

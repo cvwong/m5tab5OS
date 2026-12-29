@@ -48,3 +48,8 @@ void ui_style_switch(lv_obj_t *object);
 void ui_style_slider(lv_obj_t *object);
 void ui_style_textarea(lv_obj_t *object);
 void ui_style_keyboard(lv_obj_t *object);
+
+/** Hide the on-screen keyboard without closing its dialog. */
+void ui_keyboard_hide(lv_obj_t *keyboard);
+/** Show the on-screen keyboard and focus it on a textarea. */
+void ui_keyboard_show(lv_obj_t *keyboard, lv_obj_t *textarea);
