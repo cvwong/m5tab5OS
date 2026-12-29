@@ -16,6 +16,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "print_raster.h"
 #include "usb_printer.h"
 
 #define PRINT_PATH_MAX 512
@@ -57,6 +58,17 @@ typedef struct {
     uint16_t port;
     char path[PRINT_URL_PATH_MAX];
 } printer_target_t;
+
+typedef struct {
+    bool pdf;
+    bool jpeg;
+    bool pwg_raster;
+    bool sgray8;
+    bool srgb8;
+    bool formats_seen;
+    uint32_t raster_resolution;
+    char media[64];
+} printer_caps_t;
 
 static QueueHandle_t s_queue;
 static TaskHandle_t s_task;
@@ -465,6 +477,26 @@ static bool ipp_add_attribute(uint8_t *buffer, size_t capacity, size_t *position
     return true;
 }
 
+/* Encode an additional value for the attribute that was just written. */
+static bool ipp_add_value(uint8_t *buffer, size_t capacity, size_t *position, uint8_t tag,
+                          const char *value)
+{
+    size_t value_length = strlen(value);
+    if (value_length > 65535) {
+        return false;
+    }
+    size_t needed = 1 + 2 + 2 + value_length;
+    if (*position + needed > capacity) {
+        return false;
+    }
+    buffer[(*position)++] = tag;
+    *position += ipp_write_u16(buffer + *position, 0);
+    *position += ipp_write_u16(buffer + *position, (uint16_t)value_length);
+    memcpy(buffer + *position, value, value_length);
+    *position += value_length;
+    return true;
+}
+
 static bool ipp_build_attributes(uint8_t *buffer, size_t capacity, size_t *length,
                                  const char *printer_uri, const char *document_format,
                                  const char *job_name)
@@ -504,6 +536,129 @@ static bool ipp_response_ok(const uint8_t *response, size_t length, uint16_t *st
     }
     *status = (uint16_t)((response[2] << 8) | response[3]);
     return *status < 0x0100;
+}
+
+static bool ipp_build_get_attributes(uint8_t *buffer, size_t capacity, size_t *length,
+                                     const char *printer_uri)
+{
+    if (capacity < 12) {
+        return false;
+    }
+    buffer[0] = 0x01;
+    buffer[1] = 0x01;
+    size_t position = 2;
+    position += ipp_write_u16(buffer + position, 0x000B);
+    position += ipp_write_u16(buffer + position, 0x0000);
+    position += ipp_write_u16(buffer + position, 0x0001);
+    buffer[position++] = 0x01;
+    if (!ipp_add_attribute(buffer, capacity, &position, 0x47, "attributes-charset",
+                           "utf-8") ||
+        !ipp_add_attribute(buffer, capacity, &position, 0x48,
+                           "attributes-natural-language", "en") ||
+        !ipp_add_attribute(buffer, capacity, &position, 0x45, "printer-uri", printer_uri) ||
+        !ipp_add_attribute(buffer, capacity, &position, 0x44, "requested-attributes",
+                           "document-format-supported") ||
+        !ipp_add_value(buffer, capacity, &position, 0x44,
+                       "pwg-raster-document-type-supported") ||
+        !ipp_add_value(buffer, capacity, &position, 0x44,
+                       "pwg-raster-document-resolution-supported") ||
+        !ipp_add_value(buffer, capacity, &position, 0x44, "media-default")) {
+        return false;
+    }
+    buffer[position++] = 0x03;
+    *length = position;
+    return true;
+}
+
+static bool ipp_value_equals(const uint8_t *value, size_t length, const char *text)
+{
+    size_t text_length = strlen(text);
+    return length == text_length && memcmp(value, text, length) == 0;
+}
+
+static void caps_parse_attributes(const uint8_t *response, size_t length,
+                                  printer_caps_t *caps)
+{
+    if (response == NULL || length < 8) {
+        return;
+    }
+    size_t position = 8;
+    char current_name[64] = "";
+    while (position < length) {
+        uint8_t tag = response[position++];
+        if (tag == 0x03 || tag == 0x00) {
+            break;
+        }
+        if (tag <= 0x05) {
+            continue;
+        }
+        if (position + 2 > length) {
+            break;
+        }
+        uint16_t name_length =
+            (uint16_t)((response[position] << 8) | response[position + 1]);
+        position += 2;
+        if (position + name_length > length) {
+            break;
+        }
+        if (name_length > 0) {
+            if (name_length < sizeof(current_name)) {
+                memcpy(current_name, response + position, name_length);
+                current_name[name_length] = '\0';
+            } else {
+                current_name[0] = '\0';
+            }
+        }
+        position += name_length;
+        if (position + 2 > length) {
+            break;
+        }
+        uint16_t value_length =
+            (uint16_t)((response[position] << 8) | response[position + 1]);
+        position += 2;
+        if (position + value_length > length) {
+            break;
+        }
+        const uint8_t *value = response + position;
+        position += value_length;
+        if (current_name[0] == '\0') {
+            continue;
+        }
+
+        if (strcmp(current_name, "document-format-supported") == 0 && tag == 0x49) {
+            caps->formats_seen = true;
+            if (ipp_value_equals(value, value_length, "application/pdf")) {
+                caps->pdf = true;
+            } else if (ipp_value_equals(value, value_length, "image/jpeg")) {
+                caps->jpeg = true;
+            } else if (ipp_value_equals(value, value_length, "image/pwg-raster")) {
+                caps->pwg_raster = true;
+            }
+        } else if (strcmp(current_name, "pwg-raster-document-type-supported") == 0 &&
+                   tag == 0x44) {
+            if (ipp_value_equals(value, value_length, "sgray_8")) {
+                caps->sgray8 = true;
+            } else if (ipp_value_equals(value, value_length, "srgb_8")) {
+                caps->srgb8 = true;
+            }
+        } else if (strcmp(current_name, "pwg-raster-document-resolution-supported") == 0 &&
+                   tag == 0x32 && value_length >= 8) {
+            uint32_t x = ((uint32_t)value[0] << 24) | ((uint32_t)value[1] << 16) |
+                         ((uint32_t)value[2] << 8) | value[3];
+            uint32_t y = ((uint32_t)value[4] << 24) | ((uint32_t)value[5] << 16) |
+                         ((uint32_t)value[6] << 8) | value[7];
+            if (x == y && x >= 150 && x <= 1200 &&
+                (caps->raster_resolution == 0 || x == 300 ||
+                 (caps->raster_resolution != 300 && x < caps->raster_resolution))) {
+                caps->raster_resolution = x;
+            }
+        } else if (strcmp(current_name, "media-default") == 0 && tag == 0x44) {
+            size_t copy = value_length < sizeof(caps->media) - 1 ? value_length
+                                                                 : sizeof(caps->media) - 1;
+            memcpy(caps->media, value, copy);
+            caps->media[copy] = '\0';
+        }
+    }
 }
 
 static bool read_text_file(const char *path, char **text, size_t *length)
@@ -560,7 +715,8 @@ static const char *base_name(const char *path)
     return slash != NULL ? slash + 1 : path;
 }
 
-static bool prepare_print_body(const print_job_t *job, uint8_t **body, size_t *body_length)
+static bool prepare_print_body(const print_job_t *job, const printer_caps_t *caps,
+                               uint8_t **body, size_t *body_length)
 {
     const char *format = NULL;
     char target_name[128];
@@ -569,19 +725,38 @@ static bool prepare_print_body(const print_job_t *job, uint8_t **body, size_t *b
     bool document_owned = true;
     FILE *file = NULL;
     bool direct_file = false;
+    bool can_raster = caps->pwg_raster && (caps->sgray8 || caps->srgb8);
+    print_raster_caps_t raster_caps = {
+        .sgray8 = caps->sgray8,
+        .srgb8 = caps->srgb8,
+        .resolution = caps->raster_resolution,
+    };
 
     if (job->test_page) {
         static const char test_text[] =
             "M5Stack Tab5 print test\n"
             "=======================\n\n"
             "Printing from the Tab5 Print app.\n"
-            "The printer accepts IPP jobs with PDF or JPEG documents.\n";
-        if (!build_pdf_from_text(test_text, sizeof(test_text) - 1, &document,
-                                 &document_length)) {
-            set_status("Could not build the test page");
+            "If you can read this page, network printing works.\n";
+        if (caps->pdf) {
+            if (!build_pdf_from_text(test_text, sizeof(test_text) - 1, &document,
+                                     &document_length)) {
+                set_status("Could not build the test page");
+                return false;
+            }
+            format = "application/pdf";
+        } else if (can_raster) {
+            if (!print_raster_text(test_text, sizeof(test_text) - 1, caps->media,
+                                   &raster_caps, PRINT_MAX_DOCUMENT, &document,
+                                   &document_length)) {
+                set_status("Could not build the test page");
+                return false;
+            }
+            format = "image/pwg-raster";
+        } else {
+            set_status("The printer does not accept PDF or PWG Raster documents");
             return false;
         }
-        format = "application/pdf";
         snprintf(target_name, sizeof(target_name), "Tab5 test page");
     } else {
         const char *extension = file_extension(job->file_path);
@@ -593,8 +768,16 @@ static bool prepare_print_body(const print_job_t *job, uint8_t **body, size_t *b
         memcpy(target_name, name, name_length);
         target_name[name_length] = '\0';
         if (strcasecmp(extension, ".jpg") == 0 || strcasecmp(extension, ".jpeg") == 0) {
+            if (!caps->jpeg) {
+                set_status("This printer does not accept JPEG files");
+                return false;
+            }
             format = "image/jpeg";
         } else if (strcasecmp(extension, ".pdf") == 0) {
+            if (!caps->pdf) {
+                set_status("This printer does not accept PDF files");
+                return false;
+            }
             format = "application/pdf";
         } else if (strcasecmp(extension, ".txt") == 0) {
             char *text = NULL;
@@ -602,13 +785,28 @@ static bool prepare_print_body(const print_job_t *job, uint8_t **body, size_t *b
             if (!read_text_file(job->file_path, &text, &text_length)) {
                 return false;
             }
-            bool ok = build_pdf_from_text(text, text_length, &document, &document_length);
+            bool ok = false;
+            if (caps->pdf) {
+                ok = build_pdf_from_text(text, text_length, &document, &document_length);
+                if (ok) {
+                    format = "application/pdf";
+                }
+            } else if (can_raster) {
+                ok = print_raster_text(text, text_length, caps->media, &raster_caps,
+                                       PRINT_MAX_DOCUMENT, &document, &document_length);
+                if (ok) {
+                    format = "image/pwg-raster";
+                }
+            }
             free(text);
             if (!ok) {
-                set_status("Could not build the PDF document");
+                if (caps->pdf || can_raster) {
+                    set_status("Could not build the document");
+                } else {
+                    set_status("The printer does not accept PDF or PWG Raster documents");
+                }
                 return false;
             }
-            format = "application/pdf";
         } else {
             set_status("Unsupported document type");
             return false;
@@ -713,17 +911,14 @@ static void build_error(char *buffer, size_t capacity, const char *prefix, int e
     snprintf(buffer, capacity, "%s (HTTP %d)", prefix, error);
 }
 
-static bool send_http_print(const print_job_t *job, const uint8_t *body, size_t body_length,
-                            char *error, size_t error_capacity)
+static bool ipp_post_http(const printer_target_t *target, const uint8_t *body,
+                          size_t body_length, uint8_t *response, size_t response_capacity,
+                          size_t *response_length, int *http_status_out, uint32_t timeout_ms,
+                          char *error, size_t error_capacity)
 {
-    printer_target_t target;
-    if (!parse_printer_address(job->address, &target)) {
-        snprintf(error, error_capacity, "Invalid printer address");
-        return false;
-    }
     char url[512];
-    int url_length = snprintf(url, sizeof(url), "http://%s:%u%s", target.host,
-                              (unsigned)target.port, target.path);
+    int url_length = snprintf(url, sizeof(url), "http://%s:%u%s", target->host,
+                              (unsigned)target->port, target->path);
     if (url_length <= 0 || url_length >= (int)sizeof(url) ||
         body_length > (size_t)INT32_MAX) {
         snprintf(error, error_capacity, "Printer address or document is too large");
@@ -732,7 +927,7 @@ static bool send_http_print(const print_job_t *job, const uint8_t *body, size_t 
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_POST,
-        .timeout_ms = 45000,
+        .timeout_ms = (int)timeout_ms,
         .buffer_size = 2048,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -755,40 +950,61 @@ static bool send_http_print(const print_job_t *job, const uint8_t *body, size_t 
             sent += (size_t)written;
         }
     }
-    int64_t content_length = -1;
     int http_status = 0;
+    size_t length = 0;
     if (ok) {
-        content_length = esp_http_client_fetch_headers(client);
+        int64_t content_length = esp_http_client_fetch_headers(client);
         http_status = esp_http_client_get_status_code(client);
         if (content_length < 0 || http_status != 200) {
             ok = false;
         }
     }
-    uint8_t response[4096];
-    size_t response_length = 0;
     if (ok) {
-        int read = esp_http_client_read_response(client, (char *)response, sizeof(response));
-        if (read > 0) {
-            response_length = (size_t)read;
-        }
-        int extra = 0;
-        while (response_length < 8 && (extra = esp_http_client_read_response(
-                                              client, (char *)response + response_length,
-                                              (int)(sizeof(response) - response_length))) > 0) {
-            response_length += (size_t)extra;
-        }
-        if (response_length < 8) {
-            ok = false;
+        while (length < response_capacity) {
+            int read = esp_http_client_read_response(
+                client, (char *)response + length, (int)(response_capacity - length));
+            if (read <= 0) {
+                break;
+            }
+            length += (size_t)read;
         }
     }
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
+    if (http_status_out != NULL) {
+        *http_status_out = http_status;
+    }
+    if (response_length != NULL) {
+        *response_length = length;
+    }
+    if (ok && length < 8) {
+        ok = false;
+    }
     if (!ok) {
-        if (http_status != 0) {
+        if (http_status != 0 && http_status != 200) {
             build_error(error, error_capacity, "Printer returned", http_status);
+        } else if (http_status == 200) {
+            snprintf(error, error_capacity, "Could not read the printer response");
         } else {
             snprintf(error, error_capacity, "Could not communicate with the printer");
         }
+        return false;
+    }
+    return true;
+}
+
+static bool send_http_print(const print_job_t *job, const uint8_t *body, size_t body_length,
+                            char *error, size_t error_capacity)
+{
+    printer_target_t target;
+    if (!parse_printer_address(job->address, &target)) {
+        snprintf(error, error_capacity, "Invalid printer address");
+        return false;
+    }
+    uint8_t response[4096];
+    size_t response_length = 0;
+    if (!ipp_post_http(&target, body, body_length, response, sizeof(response),
+                       &response_length, NULL, 45000, error, error_capacity)) {
         return false;
     }
     uint16_t ipp_status = 0;
@@ -796,8 +1012,57 @@ static bool send_http_print(const print_job_t *job, const uint8_t *body, size_t 
         snprintf(error, error_capacity, "Printer rejected the job (IPP 0x%04x)", ipp_status);
         return false;
     }
-    (void)content_length;
     return true;
+}
+
+static bool query_printer_caps(const print_job_t *job, printer_caps_t *caps, char *error,
+                               size_t error_capacity)
+{
+    memset(caps, 0, sizeof(*caps));
+    printer_target_t target;
+    if (!parse_printer_address(job->address, &target)) {
+        snprintf(error, error_capacity, "Invalid printer address");
+        return false;
+    }
+    char printer_uri[512];
+    int uri_length = snprintf(printer_uri, sizeof(printer_uri), "ipp://%s:%u%s", target.host,
+                              (unsigned)target.port, target.path);
+    if (uri_length <= 0 || uri_length >= (int)sizeof(printer_uri)) {
+        snprintf(error, error_capacity, "Printer address is too long");
+        return false;
+    }
+    uint8_t request[1024];
+    size_t request_length = 0;
+    if (!ipp_build_get_attributes(request, sizeof(request), &request_length, printer_uri)) {
+        snprintf(error, error_capacity, "Could not build the printer query");
+        return false;
+    }
+    uint8_t *response = (uint8_t *)malloc(32768);
+    if (response == NULL) {
+        snprintf(error, error_capacity, "Not enough memory for the printer query");
+        return false;
+    }
+    size_t response_length = 0;
+    bool ok = ipp_post_http(&target, request, request_length, response, 32768,
+                            &response_length, NULL, 15000, error, error_capacity);
+    uint16_t ipp_status = 0;
+    if (ok && !ipp_response_ok(response, response_length, &ipp_status)) {
+        snprintf(error, error_capacity, "Printer rejected the capability query (IPP 0x%04x)",
+                 ipp_status);
+        ok = false;
+    }
+    if (ok) {
+        caps_parse_attributes(response, response_length, caps);
+        if (!caps->formats_seen) {
+            snprintf(error, error_capacity, "Printer did not report its document formats");
+            ok = false;
+        }
+    }
+    free(response);
+    ESP_LOGI(TAG, "Printer formats: pdf=%d jpeg=%d pwg=%d sgray8=%d srgb8=%d dpi=%u media=%s",
+             caps->pdf, caps->jpeg, caps->pwg_raster, caps->sgray8, caps->srgb8,
+             (unsigned)caps->raster_resolution, caps->media);
+    return ok;
 }
 
 static bool send_usb_print(const uint8_t *body, size_t body_length, char *error,
@@ -843,11 +1108,33 @@ static void print_worker(void *arg)
         }
         s_busy = true;
         s_state = PRINT_STATE_BUSY;
-        set_status("Preparing the print job...");
+        char error[PRINT_STATUS_MAX] = "Printing failed";
+        printer_caps_t caps;
+        memset(&caps, 0, sizeof(caps));
         uint8_t *body = NULL;
         size_t body_length = 0;
-        bool ok = prepare_print_body(&job, &body, &body_length);
-        char error[PRINT_STATUS_MAX] = "Printing failed";
+        bool ok = true;
+        if (job.usb) {
+            caps.pdf = true;
+            caps.jpeg = true;
+        } else {
+            set_status("Querying the printer...");
+            ok = query_printer_caps(&job, &caps, error, sizeof(error));
+        }
+        if (ok) {
+            set_status("Preparing the print job...");
+            ok = prepare_print_body(&job, &caps, &body, &body_length);
+            if (!ok) {
+                char reason[PRINT_STATUS_MAX];
+                print_service_get_status(reason, sizeof(reason));
+                if (reason[0] != '\0' &&
+                    strcmp(reason, "Preparing the print job...") != 0) {
+                    snprintf(error, sizeof(error), "%s", reason);
+                } else {
+                    snprintf(error, sizeof(error), "%s", "Could not prepare the document");
+                }
+            }
+        }
         if (ok) {
             set_status("Sending the print job...");
             if (job.usb) {
@@ -855,8 +1142,6 @@ static void print_worker(void *arg)
             } else {
                 ok = send_http_print(&job, body, body_length, error, sizeof(error));
             }
-        } else {
-            snprintf(error, sizeof(error), "%s", "Could not prepare the document");
         }
         free(body);
         if (ok) {

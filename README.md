@@ -5,12 +5,22 @@ Tab5** (ESP32-P4 + ESP32-C6). It boots into a 1280×720 LVGL desktop with an
 application launcher, a configurable shortcut sidebar, themes, and English /
 Simplified Chinese UI text.
 
-Version 2.0.5 implements the full suite described below. It builds with
+Version 2.0.6 implements the full suite described below. It builds with
 ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
 [Verification](#verification) for exactly what was and was not exercised.
 
 ## Release notes
 
+- **2.0.6** — Fixes network printing to printers that do not accept PDF.
+  Before a network job, the Print app queries the printer's IPP capabilities
+  (`document-format-supported`, PWG Raster types and resolutions, and
+  `media-default`). Test pages and `.txt` files are sent as PDF when the
+  printer accepts PDF; otherwise they are rendered locally as 300 dpi PWG
+  Raster on the printer's default media. JPEG files continue to use
+  `image/jpeg`, and a printer without PDF support now reports that clearly
+  for PDF files. Verified on an HP DeskJet 3630 series: the printer reported
+  PDF unsupported with JPEG and PWG Raster supported, and its test page
+  printed.
 - **2.0.5** — Adds the built-in camera: a live preview from the Tab5's
   MIPI-CSI SC202CS/SC2356 sensor, 1280×720 JPEG capture to
   `/sdcard/Photos`, and an in-app photo viewer with Previous/Next/Close that
@@ -56,7 +66,7 @@ ESP-IDF 5.5.7 and has had a limited bring-up on a physical Tab5; see
   Tab5 by moving the LVGL draw and rotation buffers to PSRAM. A TF-card
   SDMMC path was restored. Wi-Fi did not work on hardware in this release.
 - **2.0.0** — Initial suite and release images. Not recommended for hardware
-  because of the display-buffer boot crash; use 2.0.5 or later.
+  because of the display-buffer boot crash; use 2.0.6 or later.
 
 ## Applications
 
@@ -161,12 +171,12 @@ The build produces:
 ### Prebuilt flash images
 
 The merged image from this source tree is
-[`dist/m5tab5os-v2.0.5.bin`](dist/m5tab5os-v2.0.5.bin). It is flashed at
+[`dist/m5tab5os-v2.0.6.bin`](dist/m5tab5os-v2.0.6.bin). It is flashed at
 offset `0x0`:
 
 ```bash
 esptool.py --chip esp32p4 --port /dev/ttyACM0 --baud 460800 \
-  write_flash 0x0 dist/m5tab5os-v2.0.5.bin
+  write_flash 0x0 dist/m5tab5os-v2.0.6.bin
 ```
 
 The merged image contains the bootloader at its ESP32-P4 offset (`0x2000`),
@@ -176,15 +186,15 @@ the TF card is untouched. Use `idf.py flash` or OTA for later updates if you
 want to keep NVS.
 
 The application-only image for OTA and for flashing at `0x20000` is
-[`dist/m5tab5os-v2.0.5-app.bin`](dist/m5tab5os-v2.0.5-app.bin). This is the
+[`dist/m5tab5os-v2.0.6-app.bin`](dist/m5tab5os-v2.0.6-app.bin). This is the
 file to publish at `APP_OTA_URL`. That build uses the default configuration,
 so until `APP_OTA_URL` is set and the firmware rebuilt, OTA is disabled.
 
-`dist/SHA256SUMS` contains the release hashes. The v2.0.5 files are:
+`dist/SHA256SUMS` contains the release hashes. The v2.0.6 files are:
 
 ```text
-9a78bc281761f329a740b6a473fb95cbdba0cbe9ee24cde98e492ddd3a12ed83  m5tab5os-v2.0.5.bin
-f40b01c1ce8398e7c9eefb8441220e9482623e56bdbe7b82dbca34db3887734e  m5tab5os-v2.0.5-app.bin
+e107532dddc11d498ed386c192bebb6576ce7bed517dea4363ac7d3fdfdfddb3  m5tab5os-v2.0.6.bin
+1b1f10dd10f8dc9b1046f4e992566fe46e550bef6e547231d3109e576a387e88  m5tab5os-v2.0.6-app.bin
 ```
 
 The earlier starter firmware remains available in the `v1.0.0` git tag.
@@ -375,13 +385,22 @@ chained to a CA in the ESP-IDF bundle.
   `http://printer/ipp/print`. HTTPS/IPPS is not implemented.
 - **USB printing** uses the USB IPP printer class (class 7, subclass 1,
   protocol 4) and the same IPP job path. It is not raw PCL/ESC-P printing.
-- Supported document formats are PDF and JPEG. The printer itself must accept
-  one of those formats through IPP. Text files are converted to a simple
-  Helvetica PDF; Chinese characters in text files are not preserved.
-- The printer's PWG Raster capability is neither queried nor used. Printers that
-  only accept PWG Raster will reject the job.
-- The print test page is generated locally as a PDF. Network printer addresses
-  persist; there is no printer discovery or mDNS scan.
+- Before a network job, the app queries the printer's IPP capabilities
+  (`document-format-supported`, the PWG Raster types and resolutions, and
+  `media-default`). The test page and text files are sent as PDF when the
+  printer accepts PDF. If it does not, they are rendered locally as monochrome
+  300 dpi PWG Raster (`sgray_8`, falling back to `srgb_8` when required) on the
+  printer's default media, such as the HP DeskJet 3630 series. Raster text uses
+  the built-in 8×8 bitmap font; Chinese characters in text files are not
+  preserved.
+- JPEG files are sent as `image/jpeg`; printers that do not accept JPEG
+  documents cannot print them. PDF files are sent as `application/pdf`; a
+  printer that does not accept PDF (including the DeskJet 3630) reports
+  "This printer does not accept PDF files", while its test page and text files
+  still print through PWG Raster.
+- The USB path uses PDF or JPEG; it does not query PWG Raster support.
+- The print test page is generated locally. Network printer addresses persist;
+  there is no printer discovery or mDNS scan.
 - Files are read from any local path the user enters, typically `/sdcard/...`.
 - The print worker continues a job if the Print app is left during printing.
 
@@ -432,8 +451,8 @@ chained to a CA in the ESP-IDF bundle.
 ├── THIRD_PARTY_NOTICES.md
 ├── third_party/licenses/
 ├── dist/
-│   ├── m5tab5os-v2.0.5.bin
-│   ├── m5tab5os-v2.0.5-app.bin
+│   ├── m5tab5os-v2.0.6.bin
+│   ├── m5tab5os-v2.0.6-app.bin
 │   └── SHA256SUMS
 └── main/
     ├── app_main.c              # startup, display, services, validation
@@ -463,6 +482,7 @@ chained to a CA in the ESP-IDF bundle.
     ├── audio_player.c          # MP3/WAV/tone playback
     ├── usb_printer.c           # IPP-over-USB transport
     ├── print_service.c         # IPP jobs and PDF generation
+    ├── print_raster.c          # PWG Raster text page encoder
     ├── minimp3.h               # vendored MP3 decoder
     ├── font8x8_basic.h         # vendored drawing font
     ├── hosted_init.c           # defers esp_hosted_init until the C6 is powered
@@ -513,7 +533,7 @@ Key implementation notes:
 ## Verification
 
 The application builds successfully with ESP-IDF 5.5.7 and produces a 2.6 MB
-application image (`0x274760` bytes), leaving 65% free in each 7 MB OTA slot.
+application image (`0x276110` bytes), leaving 65% free in each 7 MB OTA slot.
 The PDF generator was also compiled in a host test and its output was
 validated with `pdfinfo` / `pdftotext` (including a 12-page document and an
 empty document).
@@ -555,6 +575,16 @@ username/password authentication worked, the SSH console returned
 accepted. Low-light camera images remain grainy; that is a limitation of the
 2 MP fixed-focus module.
 
+The 2.0.6 image adds the IPP capability query and PWG Raster fallback for
+network printers. On the bring-up unit, the Print app queried an HP DeskJet
+3630 series and received PDF unsupported, JPEG and PWG Raster supported,
+300×300 dpi, and `iso_a4_210x297mm` default media. It built a 19,786-byte
+`sgray_8` PWG Raster test page (2480×3508) and the printer printed it. The
+serial log recorded `pdf=0 jpeg=1 pwg=1 sgray8=1 srgb8=1 dpi=300
+media=iso_a4_210x297mm`. Printing `.txt` and JPEG files from the Tab5 to that
+printer was not separately exercised; PDF files are not supported by that
+printer.
+
 The C6 bring-up unit started on factory firmware **1.4.1** and was updated to
 M5Stack's full 2.12.12 image through the C6 UART pads. Earlier 2.x host
 builds failed to enumerate the C6 with `sdmmc_init_ocr ... 0x107`, including
@@ -570,9 +600,11 @@ SoftAP starts (`PROV_94F0F0` on the bring-up unit). The on-device scan,
 password prompt, WPA2 join, IP assignment and rescans were exercised on
 hardware in 2.0.4; the phone-provisioning handshake was not.
 
-Phone provisioning through the SoftAP app, network printing, USB IPP
-printing, USB mass storage, audio playback, OTA, and the interactive
-editor/drawing/media/print workflows have **not** been exercised on hardware.
+Phone provisioning through the SoftAP app, printing JPEG/PDF/text file
+contents from the Print app, USB IPP printing, USB mass storage, audio
+playback, OTA, and the interactive editor/drawing/media/print workflows have
+**not** been exercised on hardware. The network test page was exercised on
+the DeskJet 3630 in 2.0.6.
 The Share browser's upload/delete paths and upload toast, the alarm sound,
 the calculator, the larger sliders, the manual Date & time prompts and
 timezone controls, and the battery indicator rendering were implemented and

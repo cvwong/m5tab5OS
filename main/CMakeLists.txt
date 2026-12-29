@@ -24,6 +24,7 @@ idf_component_register(
         "ota_manager.c"
         "photo_viewer.c"
         "power_service.c"
+        "print_raster.c"
         "print_service.c"
         "share_service.c"
         "ssh_client.c"
